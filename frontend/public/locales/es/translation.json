@@ -389,6 +389,8 @@
   "error.sole_guardian_attestation_required": "Marca la casilla de declaración de tutor único para continuar.",
   "error.parental_authority_required": "Marca también la declaración de patria potestad para continuar.",
   "error.person_name_required": "{{name}} debe tener nombre y apellidos.",
+  "error.birth_date_future": "{{name}}: la fecha de nacimiento todavía no ha llegado. Revisa el año.",
+  "error.birth_date_too_old": "{{name}}: la fecha de nacimiento es de hace más de 120 años. Revisa el año: tiene que llevar sus cuatro cifras.",
   "error.relation_type_required": "Selecciona el tipo de relación para todos los tutores.",
   "error.relation_type_required_siblings": "Selecciona el tipo de relación entre los alumnos (por ejemplo, hermano o hermana).",
   "error.consent_required": "Por favor, acepta todos los consentimientos requeridos.",

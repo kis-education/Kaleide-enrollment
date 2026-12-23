@@ -12,6 +12,7 @@ import { validatePhone } from '../../utils/phone';
 import { parseBool, preparePersonForUI, preparePersonsForUI, deriveSameAddressFlags, addressIsEmpty_, ADDRESS_FIELDS } from './personShape';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { cuantosTutores } from '../../lib/tutoresDeLaSolicitud';
+import { fechaDeNacimientoImposible } from '../../lib/fechaDeNacimiento';
 import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor, fetchLookups } from '../../api';
 import { translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
@@ -728,8 +729,10 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
         <div className="col-md-3">
           <label className="form-label">{t('field.date_of_birth')}{isApplicant && ' *'}</label>
           {/* DL-E39 ENMIENDA (gate de entrada): DOB visible — PII protegida por el gate de entrada. */}
-          <input type="date" className="form-control" value={person.date_of_birth} onChange={e => u('date_of_birth', e.target.value)} />
-          {isApplicant && person.date_of_birth && (() => {
+          <input type="date" className={'form-control' + (inv('date_of_birth') ? ' is-invalid' : '')} aria-invalid={inv('date_of_birth') ? 'true' : undefined}
+            data-testid={`nacimiento-${_pk}`} value={person.date_of_birth} onChange={e => u('date_of_birth', e.target.value)} />
+          {/* La edad solo se dice de quien ha nacido: con una fecha que no ha llegado salía en negativo. */}
+          {isApplicant && person.date_of_birth && new Date(person.date_of_birth) <= new Date() && (() => {
             const ms = Date.now() - new Date(person.date_of_birth);
             const yrs = Math.floor(ms / (365.25 * 24 * 3600 * 1000));
             const mos = Math.floor((ms % (365.25 * 24 * 3600 * 1000)) / (30.44 * 24 * 3600 * 1000));
@@ -1546,6 +1549,16 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
         if (!p.last_name?.trim())  bad.push(`${pkey(p)}:last_name`);
         markInvalid(bad);
         setErr(t('error.person_name_required', { name: label }));
+        return;
+      }
+    }
+    // Un año a medio teclear («0020») lo da por bueno la casilla de fecha, y de ahí salen la edad y el
+    // nivel. Se para AQUÍ: el KMS recibe el paso por una cola, y negarse allí perdería el paso entero.
+    for (const p of persons) {
+      const que = fechaDeNacimientoImposible(p.date_of_birth, new Date(), p.person_type_id === 'applicant');
+      if (que) {
+        markInvalid([`${pkey(p)}:date_of_birth`]);
+        setErr(t(que === 'FUTURA' ? 'error.birth_date_future' : 'error.birth_date_too_old', { name: etiquetaDe(p) }));
         return;
       }
     }

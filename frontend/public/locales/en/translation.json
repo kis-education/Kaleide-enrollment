@@ -386,6 +386,8 @@
   "error.sole_guardian_attestation_required": "Tick the sole-guardian declaration to continue.",
   "error.parental_authority_required": "Also tick the parental-authority declaration to continue.",
   "error.person_name_required": "{{name}} must have a first and last name.",
+  "error.birth_date_future": "{{name}}: the date of birth has not arrived yet. Please check the year.",
+  "error.birth_date_too_old": "{{name}}: the date of birth is more than 120 years ago. Please check the year: it needs all four digits.",
   "error.relation_type_required": "Please select a relationship type for all guardians.",
   "error.relation_type_required_siblings": "Please select the relationship type between the students (for example, brother or sister).",
   "error.consent_required": "Please accept all required consents.",

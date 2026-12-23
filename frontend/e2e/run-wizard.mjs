@@ -7294,6 +7294,52 @@ async function caminoIdiomasHablados(page, base) {
 }
 
 /**
+ * Una fecha de nacimiento IMPOSIBLE (un año a medio teclear, `0020`, que la casilla de fecha da por
+ * bueno) no pasa del paso 2: se dice y se marca la casilla; con una buena, se sigue.
+ */
+async function caminoNacimientoImposible(page, base) {
+  const c = new Camino('nacimiento-imposible')
+  scenario.stage = 'hasta_preguntas'
+  if (!await entrarPorElEnlace(c, page, base)) return c
+  for (let i = 0; i < 8 && (await dondeEstoy(page)) > 1; i++) {
+    const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+    if (!atras) break
+    await atras.click()
+    await page.waitForTimeout(250)
+  }
+  if (!c.afirmar('se llega al paso de Personas', (await dondeEstoy(page)) === 1,
+    `se quedó en el índice ${await dondeEstoy(page)}`)) return c
+  await desbloquear(page)
+  // Se contesta para que no sea ELLA la que frene los avances de abajo.
+  await contestarMonoparentalSiHaceFalta(page)
+  await page.waitForTimeout(400)
+  const pantalla = await page.evaluate(sondaPantalla)
+  c.evidencia.elementos = pantalla.pasos + pantalla.campos
+
+  // «Continuar» es el ÚLTIMO botón primario: las fichas de persona pintan otros antes.
+  const pulsarSeguir = () => page.locator(BTN_SIGUIENTE).last().click()
+  const casilla = page.locator('input[data-testid^="nacimiento-"]').first()
+  if (!c.afirmar('ANCLA · el paso 2 pinta la casilla de la fecha de nacimiento', (await casilla.count()) === 1,
+    'no se pintó ningún input[data-testid^="nacimiento-"]: lo de abajo mediría el aire')) return c
+  await casilla.fill('0020-03-01')
+  if (!c.afirmar('ANCLA · la casilla del navegador ACEPTA el año a medio teclear', (await casilla.inputValue()) === '0020-03-01',
+    `la casilla quedó en «${await casilla.inputValue()}»: el defecto ya no se puede provocar así`)) return c
+  await pulsarSeguir()
+  await page.waitForTimeout(700)
+  c.afirmar('con un año imposible NO se sale del paso de Personas', (await dondeEstoy(page)) === 1,
+    `se avanzó al índice ${await dondeEstoy(page)} con 0020-03-01 puesto`)
+  c.afirmar('y la casilla queda señalada', (await casilla.count()) === 1 && (await casilla.getAttribute('aria-invalid')) === 'true',
+    'la casilla no está marcada como inválida')
+  if ((await dondeEstoy(page)) !== 1) return c
+  await casilla.fill('2019-03-01')
+  await pulsarSeguir()
+  await page.waitForTimeout(1200)
+  c.afirmar('con una fecha buena se sigue adelante', (await dondeEstoy(page)) > 1,
+    `sigue en Personas: «${(await page.locator('.alert, .invalid-feedback').allInnerTexts()).join(' · ').slice(0, 300)}»`)
+  return c
+}
+
+/**
  * CAMINO · «las opciones de sexo salen del catálogo» (`0º.tricies.duodecies` · DL-E51).
  *
  * El catálogo Capa 2 del producto (`person-gender-values`) promete en su propio comentario
@@ -12909,6 +12955,7 @@ const CAMINOS = [
   { nombre: 'quitar-de-la-solicitud', fn: caminoQuitarDeLaSolicitud, minLlamadas: 1, minElementos: 11 },
   // `①45` — el paso 2 recoge los idiomas que habla cada persona (opcional, varios).
   { nombre: 'idiomas-hablados', fn: caminoIdiomasHablados, minLlamadas: 1, minElementos: 11 },
+  { nombre: 'nacimiento-imposible', fn: caminoNacimientoImposible, minLlamadas: 1, minElementos: 11 },
   { nombre: 'sexo-desde-el-catalogo', fn: caminoSexoDesdeElCatalogo, minLlamadas: 1, minElementos: 11 },
   // `①83` TRAMO A — el tipo de documento sale del catálogo (Row-ID), y lo LEGADO
   // (`passport`/`dni`/`nie`/`other`) no desaparece del desplegable híbrido.
