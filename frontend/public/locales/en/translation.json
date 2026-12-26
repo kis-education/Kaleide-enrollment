@@ -128,6 +128,8 @@
   "listas.parentescos": "We couldn't load the list of relationships, and this step can't be completed without it. It isn't a mistake of yours: please try again.",
   "listas.salud": "We couldn't load all the options for allergies, diet or medical conditions. Please try again before you continue: if the student has any, you wouldn't be able to record it right now.",
   "listas.documentos": "We couldn't load the document types. Please try again before uploading a file: without them the upload may fail.",
+  "listas.personas": "We couldn't load the gender or language options. Please try again; if they still don't appear, you can carry on and complete it later.",
+  "listas.apoyo": "We couldn't load all the educational support options. Please try again before you continue: if the student needs any, you wouldn't be able to record it right now.",
   "listas.reintentar": "Try again",
   "listas.cargando": "Loading…",
   "step5.required_missing": "Required questions still unanswered: {{n}}. They are marked below.",

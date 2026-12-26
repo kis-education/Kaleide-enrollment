@@ -127,10 +127,10 @@ export default function Step1Email({ onNext, savePending, locked, onUnlock }) {
     cargarProgramas();
   }, []); // eslint-disable-line
 
-  function cargarProgramas() {
+  function cargarProgramas(opciones) {
     setProgramasNoCargaron(false);
     setPrograms(null);
-    fetchLookups(i18n.language)
+    fetchLookups(i18n.language, opciones)
       .then(lookups => {
         // ⛔ `Array.isArray` y no `|| []`: lo que decide si el colegio CONTESTÓ es que venga
         // una lista, no que venga algo. Sin la clave (la respuesta cerrada trae `{}`) no hay
@@ -241,7 +241,7 @@ export default function Step1Email({ onNext, savePending, locked, onUnlock }) {
               <div>
                 <p className="text-danger small mb-1">{t('step1.programs_failed')}</p>
                 <button type="button" className="btn btn-sm btn-outline-secondary"
-                  onClick={cargarProgramas}>{t('step1.programs_retry')}</button>
+                  onClick={() => cargarProgramas({ deNuevo: true })}>{t('step1.programs_retry')}</button>
               </div>
             ) : programs.length === 0 ? (
               <p className="text-muted small mb-0">{t('step1.no_programs')}</p>

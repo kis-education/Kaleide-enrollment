@@ -128,6 +128,8 @@
   "listas.parentescos": "No hemos podido cargar la lista de parentescos, y sin ella este paso no se puede completar. No es un error tuyo: vuelve a intentarlo.",
   "listas.salud": "No hemos podido cargar todas las opciones de alergias, dieta o condiciones médicas. Vuelve a intentarlo antes de seguir: si el alumno tiene alguna, ahora mismo no podrías apuntarla.",
   "listas.documentos": "No hemos podido cargar los tipos de documento. Vuelve a intentarlo antes de subir un archivo: sin ellos la subida puede fallar.",
+  "listas.personas": "No hemos podido cargar las opciones de género o de idiomas. Vuelve a intentarlo; si no salen, puedes seguir y completarlo más adelante.",
+  "listas.apoyo": "No hemos podido cargar todas las opciones de apoyo educativo. Vuelve a intentarlo antes de seguir: si el alumno necesita alguno, ahora mismo no podrías apuntarlo.",
   "listas.reintentar": "Volver a intentarlo",
   "listas.cargando": "Cargando…",
   "step5.required_missing": "Faltan por contestar preguntas obligatorias: {{n}}. Están marcadas abajo.",

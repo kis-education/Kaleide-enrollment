@@ -14,7 +14,9 @@ import { confirmarYQuitar } from '../../lib/quitar';
 import { cuantosTutores } from '../../lib/tutoresDeLaSolicitud';
 import { fechaDeNacimientoImposible } from '../../lib/fechaDeNacimiento';
 import StepUpReverify from '../../components/StepUpReverify';
-import { identidadDelEnlace, avisarATutor, fetchLookups } from '../../api';
+import { identidadDelEnlace, avisarATutor } from '../../api';
+import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 
 const EMAIL_TYPES = ['personal', 'work', 'emergency'];
@@ -1190,7 +1192,6 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   // TRES situaciones, no dos: cargando (aún no se sabe) · con catálogo · sin catálogo, que
   // se DICE en pantalla al lado del campo.
   const [valoresDeSexo, setValoresDeSexo] = useState([]);
-  const [sexoNoDisponible, setSexoNoDisponible] = useState(false);
   // `①83` fila IDIOMAS — LOS IDIOMAS QUE PUEDE DECLARAR CADA PERSONA.
   //
   // Mismo molde que `valoresDeSexo`, dos filas arriba, y la MISMA llamada a
@@ -1207,7 +1208,6 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   // en `handleNext` lo exige), así que un fallo se DICE en vez de dejar un control vacío
   // que la familia no note.
   const [catalogoDeIdiomas, setCatalogoDeIdiomas] = useState([]);
-  const [idiomasNoDisponible, setIdiomasNoDisponible] = useState(false);
   // `①83` TRAMO A — los tres catálogos del desplegable HÍBRIDO (documento/teléfono/
   // correo), servidos por el KMS (`typesOfIDs`/`phoneNrTypes`/`emailTypes`) en la
   // MISMA llamada que ya trae `genderValues`: NO se abre un segundo viaje al KMS.
@@ -1247,58 +1247,52 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   // no llega, así que se PROPONE (cola `①83`, punto 3), no se barre de oficio.
   const [catalogoPaises, setCatalogoPaises] = useState([]);
   const paisesEfectivos = catalogoPaises.length ? catalogoPaises : COUNTRIES;
-  useEffect(() => {
-    fetchLookups(i18n.language)
-      .then(data => {
-        const vs = ((data && data.genderValues) || []).filter(v => v && v.code);
-        log.info('Step2: valores de sexo del catálogo', {
-          count: vs.length, motivo: (data && data.genderValuesReason) || null,
-        });
-        setValoresDeSexo(vs);
-        // Lista vacía = catálogo ilegible, sin declarar, o un KMS que aún no lo sirve. El
-        // servidor ya dice su motivo (`genderValuesReason`) en el registro; a la familia se
-        // le dice, en llano, que las opciones no se pudieron cargar y que puede seguir.
-        setSexoNoDisponible(vs.length === 0);
-        const ls = ((data && data.languages) || []).filter(l => l && l.code);
-        log.info('Step2: idiomas del catálogo', {
-          count: ls.length, motivo: (data && data.languagesReason) || null,
-        });
-        setCatalogoDeIdiomas(ls);
-        setIdiomasNoDisponible(ls.length === 0);
-        const doc = ((data && data.typesOfIDs) || []).filter(v => v && v.code);
-        const tel = ((data && data.phoneNrTypes) || []).filter(v => v && v.code);
-        const correo = ((data && data.emailTypes) || []).filter(v => v && v.code);
-        log.info('Step2: catálogos de documento/teléfono/correo', {
-          doc: doc.length, tel: tel.length, correo: correo.length,
-        });
-        setCatalogoDoc(doc);
-        setCatalogoTel(tel);
-        setCatalogoCorreo(correo);
-        // `①83` fila 1 — el mapeo {code,designation} → {value,label} es el MISMO que ya
-        // usan nacionalidad/colegio anterior/dirección con `constants/countries.js`, así
-        // que el resto de la pantalla no tiene que distinguir de dónde salió la lista.
-        // `①84` — el `dial` se NORMALIZA a solo dígitos al entrar. El conjunto cerrado lo
-        // compara contra `pn.countryCallingCode` de libphonenumber, que viene SIN '+', y el
-        // candidato internacional se compone como `'+' + dial + nacional`: un '+' o un
-        // espacio guardado en `phone_dial_code` rompería la puerta para TODOS los números
-        // (o compondría '++34'). Un solo sitio lo limpia, aquí, al cruzar la frontera.
-        const paises = ((data && data.countries) || [])
-          .filter(v => v && v.code && v.designation)
-          .map(c => {
-            const dial = String(c.dial || '').replace(/\D/g, '');
-            return { value: c.code, label: c.designation, dial: dial || null };
-          });
-        log.info('Step2: catálogo de países', {
-          count: paises.length, motivo: (data && data.countriesReason) || null,
-        });
-        setCatalogoPaises(paises);
-      })
-      .catch(err => {
-        log.error('Step2: fetchLookups failed', { message: err.message });
-        setSexoNoDisponible(true);
-        setIdiomasNoDisponible(true);
+  const listas = useListasDelColegio({
+    paso: 'Step2', claves: ['genderValues', 'languages'], idioma: i18n.language,
+    alLlegar: (data) => {
+      const vs = ((data && data.genderValues) || []).filter(v => v && v.code);
+      log.info('Step2: valores de sexo del catálogo', {
+        count: vs.length, motivo: (data && data.genderValuesReason) || null,
       });
-  }, [i18n.language]);
+      setValoresDeSexo(vs);
+      const ls = ((data && data.languages) || []).filter(l => l && l.code);
+      log.info('Step2: idiomas del catálogo', {
+        count: ls.length, motivo: (data && data.languagesReason) || null,
+      });
+      setCatalogoDeIdiomas(ls);
+      const doc = ((data && data.typesOfIDs) || []).filter(v => v && v.code);
+      const tel = ((data && data.phoneNrTypes) || []).filter(v => v && v.code);
+      const correo = ((data && data.emailTypes) || []).filter(v => v && v.code);
+      log.info('Step2: catálogos de documento/teléfono/correo', {
+        doc: doc.length, tel: tel.length, correo: correo.length,
+      });
+      setCatalogoDoc(doc);
+      setCatalogoTel(tel);
+      setCatalogoCorreo(correo);
+      // `①83` fila 1 — el mapeo {code,designation} → {value,label} es el MISMO que ya
+      // usan nacionalidad/colegio anterior/dirección con `constants/countries.js`, así
+      // que el resto de la pantalla no tiene que distinguir de dónde salió la lista.
+      // `①84` — el `dial` se NORMALIZA a solo dígitos al entrar. El conjunto cerrado lo
+      // compara contra `pn.countryCallingCode` de libphonenumber, que viene SIN '+', y el
+      // candidato internacional se compone como `'+' + dial + nacional`: un '+' o un
+      // espacio guardado en `phone_dial_code` rompería la puerta para TODOS los números
+      // (o compondría '++34'). Un solo sitio lo limpia, aquí, al cruzar la frontera.
+      const paises = ((data && data.countries) || [])
+        .filter(v => v && v.code && v.designation)
+        .map(c => {
+          const dial = String(c.dial || '').replace(/\D/g, '');
+          return { value: c.code, label: c.designation, dial: dial || null };
+        });
+      log.info('Step2: catálogo de países', {
+        count: paises.length, motivo: (data && data.countriesReason) || null,
+      });
+      setCatalogoPaises(paises);
+    },
+  });
+  // Lista vacía = catálogo ilegible, sin declarar, o un KMS que aún no lo sirve: se dice junto al campo,
+  // que es opcional, y arriba con el botón de volver a pedirlo.
+  const sexoNoDisponible    = listas.cuales.includes('genderValues');
+  const idiomasNoDisponible = listas.cuales.includes('languages');
 
   // DL-E39 ENMIENDA (gate de entrada): el enmascarado per-campo (DOB/DNI/dirección)
   // se ELIMINA. Toda la PII está protegida por el GATE DE ENTRADA del wizard
@@ -1717,6 +1711,7 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
       <StepNav position="top" onBack={handleBack} onNext={handleNext} savePending={savePending} />
 
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
+      {!locked && <AvisoListasNoCargadas listas={listas} texto={t('listas.personas')} />}
 
       {/* ②27 — quitar exige el código de un solo uso, igual que corregir. Si la ventana se
           agotó, se pide aquí y al acertar se repite el gesto que la familia ya confirmó. */}

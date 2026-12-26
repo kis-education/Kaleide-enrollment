@@ -522,17 +522,14 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
   // que sin catálogo el peor caso es «no se puede declarar uno nuevo ahora mismo» —
   // nunca se bloquea el paso.
   const [categoriasOpts, setCategoriasOpts] = useState([]);
-  const [categoriasNoDisponible, setCategoriasNoDisponible] = useState(false);
   const [apoyosOpts, setApoyosOpts] = useState([]);
-  const [apoyosNoDisponible, setApoyosNoDisponible] = useState(false);
   const [ambitosOpts, setAmbitosOpts] = useState([]);
-  const [ambitosNoDisponible, setAmbitosNoDisponible] = useState(false);
   // `①83` fila 7 (2026-09-10) — catálogo PLANO de 4 códigos de diagnóstico, mismo molde.
   const [diagOpts, setDiagOpts] = useState([]);
-  const [diagNoDisponible, setDiagNoDisponible] = useState(false);
 
   const listas = useListasDelColegio({
-    paso: 'Step4', claves: ['allergies', 'dietary', 'medical'], idioma: i18n.language,
+    paso: 'Step4', idioma: i18n.language,
+    claves: ['allergies', 'dietary', 'medical', 'neaeCategories', 'neaeSupportTypes', 'neaeScopes', 'neaeDiagnosisStatuses'],
     alLlegar: (data) => {
       setAllergiesOpts(data.allergies || []);
       setDietaryOpts(data.dietary   || []);
@@ -549,21 +546,17 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
         diagnostico: diag.length, motivoDiagnostico: (data && data.neaeDiagnosisStatusesReason) || null,
       });
       setCategoriasOpts(cats);
-      setCategoriasNoDisponible(cats.length === 0);
       setApoyosOpts(sups);
-      setApoyosNoDisponible(sups.length === 0);
       setAmbitosOpts(amb);
-      setAmbitosNoDisponible(amb.length === 0);
       setDiagOpts(diag);
-      setDiagNoDisponible(diag.length === 0);
-    },
-    alFallar: () => {
-      setCategoriasNoDisponible(true);
-      setApoyosNoDisponible(true);
-      setAmbitosNoDisponible(true);
-      setDiagNoDisponible(true);
     },
   });
+
+  const falta = (...claves) => claves.some((c) => listas.cuales.includes(c));
+  const categoriasNoDisponible = falta('neaeCategories');
+  const apoyosNoDisponible     = falta('neaeSupportTypes');
+  const ambitosNoDisponible    = falta('neaeScopes');
+  const diagNoDisponible       = falta('neaeDiagnosisStatuses');
 
   const updateHealth = (i, val) => {
     const pid = idSolicitante(applicants[i]) || (healthData[i] && healthData[i].person_id);
@@ -698,7 +691,10 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
         </div>
       )}
 
-      {!locked && applicants.length > 0 && <AvisoListasNoCargadas listas={listas} texto={t('listas.salud')} />}
+      {!locked && applicants.length > 0 && (
+        <AvisoListasNoCargadas listas={listas}
+          texto={t(falta('allergies', 'dietary', 'medical') ? 'listas.salud' : 'listas.apoyo')} />
+      )}
 
       <div onClick={locked ? () => { setHighlightEdit(true); setTimeout(() => setHighlightEdit(false), 600); } : touchActivity}>
       <fieldset disabled={locked} style={{ border: 'none', padding: 0, margin: 0, pointerEvents: locked ? 'none' : undefined }}>

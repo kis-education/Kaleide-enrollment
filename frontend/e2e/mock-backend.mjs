@@ -196,8 +196,13 @@ function lookupsSegunEscenario_(scenario) {
   const aMedias = (scenario && scenario.listasVacias)
     ? { relationTypes: [], allergies: [], recTypesInterestedParty: [] }
     : {};
+  // Y la respuesta en la que el KMS DICE qué listas no pudo leer: los programas vienen `null`, no `[]`.
+  const sinLeer = (scenario && scenario.listasSinLeer)
+    ? { programs: null, genderValues: [], languages: [], neaeCategories: [],
+        listas_no_leidas: ['programs', 'genderValues', 'languages', 'neaeCategories'] }
+    : {};
   if (modo !== 'appsheet' && modo !== 'ilegible') {
-    return { ...LOOKUPS, programs: programas, ...sexo, ...neae, ...idiomas, ...paises, ...aMedias };
+    return { ...LOOKUPS, programs: programas, ...sexo, ...neae, ...idiomas, ...paises, ...aMedias, ...sinLeer };
   }
   const convertir = modo === 'appsheet'
     ? aFormatoAppSheet_

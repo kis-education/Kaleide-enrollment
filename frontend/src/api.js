@@ -3,6 +3,8 @@
  * Every call includes _hp (honeypot — empty, untouched by real users).
  */
 
+import { vinoAMedias } from './lib/listasDelColegio';
+
 // ─── Lookups cache ────────────────────────────────────────────────────────────
 // fetchLookups result is static for the lifetime of the page — cache it.
 // prefetchLookups() kicks off the request early; fetchLookups() returns the
@@ -34,7 +36,7 @@ export function prefetchLookups(lang) {
   const key = _clave(lang);
   if (_lookupsCache[key] || _lookupsFlight[key]) return;
   _lookupsFlight[key] = gasCall('fetchLookups', { language: key })
-    .then(data  => { _lookupsCache[key] = data; delete _lookupsFlight[key]; return data; })
+    .then(data  => { if (!vinoAMedias(data)) _lookupsCache[key] = data; delete _lookupsFlight[key]; return data; })
     .catch(_err => { delete _lookupsFlight[key]; });
 }
 
@@ -56,6 +58,7 @@ export function primeLookups(lookups, lang) {
   // a la red y el paso 1 afirmaba que el colegio no tiene programas. Un catálogo vacío no
   // se siembra: se deja pedir.
   if (Object.keys(lookups).length === 0) return;
+  if (vinoAMedias(lookups)) return;   // tampoco una con alguna lista sin leer: se deja pedir
   // ⭐ SE SIEMBRA BAJO EL IDIOMA QUE DE VERDAD VIENE, NO BAJO EL QUE SE PIDIÓ.
   // La hidratación pasa por DOS cachés intermedias (la del KMS y la del propio asistente,
   // ninguna de las dos bajo nuestro control desde aquí), así que la respuesta puede venir
@@ -236,7 +239,7 @@ export function fetchLookups(lang, { deNuevo = false } = {}) {
   if (_lookupsCache[key] && !deNuevo) return Promise.resolve(_lookupsCache[key]);
   if (_lookupsFlight[key]) return _lookupsFlight[key];
   _lookupsFlight[key] = gasCall('fetchLookups', { language: key })
-    .then(data  => { _lookupsCache[key] = data; delete _lookupsFlight[key]; return data; })
+    .then(data  => { if (!vinoAMedias(data)) _lookupsCache[key] = data; delete _lookupsFlight[key]; return data; })
     .catch(err  => { delete _lookupsFlight[key]; throw err; });
   return _lookupsFlight[key];
 }

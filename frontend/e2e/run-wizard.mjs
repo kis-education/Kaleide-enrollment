@@ -11337,6 +11337,7 @@ async function irAVinculos(c, page) {
  * sin los tipos de documento la subida puede fallar. Los tres lo callaban.
  *   FASE A — la petición entera cae: los tres avisan y, al reintentar, llegan las opciones.
  *   FASE B — la respuesta llega con listas VACÍAS y queda en la copia: el reintento tiene que ir a la red.
+ *   FASE C — el KMS dice qué listas no pudo leer: pasos 4 (apoyo educativo), 2 (género e idiomas) y 1 (programas).
  */
 async function caminoLaListaQueNoLlegaSeDice(page, base) {
   const c = new Camino('la-lista-que-no-llega-se-dice')
@@ -11400,10 +11401,35 @@ async function caminoLaListaQueNoLlegaSeDice(page, base) {
     await page.waitForTimeout(LATENCY + 900)
     c.afirmar('el reintento va a la red y no a la copia vacía', (await parentescos()) > 0,
       'el desplegable sigue sin opciones: se sirvió otra vez la respuesta a medias guardada')
+
+    // ── FASE C ──
+    scenario.listasSinLeer = true
+    await page.goto('about:blank')
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    for (const [idx, nombre, re] of [[3, 'Salud', /apoyo educativo|educational support/i], [1, 'Personas', /género|gender/i]]) {
+      if (!await retroceder(idx, nombre + ' (sin leer)')) return c
+      const texto = (await page.locator(AVISO).allInnerTexts()).join(' ')
+      c.afirmar(`${nombre} dice qué opciones no se pudieron leer`, re.test(texto),
+        `el aviso leído fue ${JSON.stringify(texto.slice(0, 160))}`)
+      c.afirmar(`${nombre} deja volver a pedirlas`, (await page.locator(REINTENTAR).count()) === 1, 'no hay botón')
+    }
+    if (!await retroceder(0, 'Programa (sin leer)')) return c
+    const paso1 = await page.evaluate(() => document.body.innerText)
+    c.afirmar('no se dice que no hay programas cuando lo que falló fue leerlos',
+      !/No hay programas de admisi|No admission programmes/i.test(paso1), 'el paso 1 afirma que no hay programas')
+    const otraVez = page.getByRole('button', { name: /Volver a intentarlo|Try again/i })
+    if (!c.afirmar('el paso 1 deja volver a pedir los programas', (await otraVez.count()) === 1, 'no hay botón')) return c
+    scenario.listasSinLeer = false
+    await otraVez.click()
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('al reintentar salen los programas',
+      await page.$$eval('select.form-select option', (os, id) => os.some(o => o.value === id), FIXTURE.programId),
+      'el desplegable de programas sigue sin opciones')
     return c
   } finally {
     scenario.catalogosMode = null
     scenario.listasVacias = false
+    scenario.listasSinLeer = false
   }
 }
 
