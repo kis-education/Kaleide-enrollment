@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { meetsConditions } from './conditions';
 import CabeceraDeSujeto from '../CabeceraDeSujeto';
 import * as log from '../../logger';
+import { valorDeSiNo, opcionesMarcadas } from '../../lib/respuestaGuardada';
 
 /**
  * `0º.tricies.septies` (2026-09-09) — a qué `person_type_id` repite esta pregunta.
@@ -222,6 +223,7 @@ export default function QbSetRenderer({
         onChange={v => setResponse(pieza.key, v)}
         readOnly={readOnly}
         respondentKey={groupId}
+        t={tr}
       />
     </div>
   );
@@ -238,6 +240,7 @@ export default function QbSetRenderer({
           onChange={v => setResponse(key, v)}
           readOnly={readOnly}
           respondentKey={pieza.personKey}
+          t={tr}
         />
       </div>
     );
@@ -528,13 +531,13 @@ function controlDeLaPregunta(question) {
  * pregunta. La clave (`${question_id}__${personKey}`) se compone al pintar y NO se toca —
  * es la que guarda y recupera lo contestado, y tocarla desvincularía todo lo ya respondido.
  */
-function QuestionField({ question, value, onChange, readOnly, respondentKey }) {
+function QuestionField({ question, value, onChange, readOnly, respondentKey, t = s => s }) {
   // ③51 — el CONTROL sale de lo declarado (`ui_widget`), con caída al código del tipo.
   const control = controlDeLaPregunta(question);
 
   // ── readOnly path: render value as plain text, regardless of type ──────────
   if (readOnly) {
-    const display = formatReadOnlyValue(question, value);
+    const display = formatReadOnlyValue(question, value, t);
     return (
       <div>
         <label className="form-label">
@@ -547,13 +550,23 @@ function QuestionField({ question, value, onChange, readOnly, respondentKey }) {
     );
   }
 
+  // Sí y No se eligen los dos: con un interruptor, «No» y «sin contestar» se ven igual, y quien no
+  // lo tocaba creía haber dicho que no mientras al colegio no le llegaba ninguna respuesta.
   if (control === 'switch') {
+    const contestado = valorDeSiNo(value);
     return (
-      <div className="form-check form-switch">
-        <input type="checkbox" className="form-check-input" role="switch"
-          checked={!!value} onChange={e => onChange(e.target.checked)} />
-        <label className="form-check-label">{question.question_text}</label>
-        {question.help_text && <div className="form-text">{question.help_text}</div>}
+      <div data-e2e="pregunta-si-no">
+        <div className="form-label">{question.question_text}{question.is_required && ' *'}</div>
+        {question.help_text && <div className="form-text mb-1">{question.help_text}</div>}
+        {[true, false].map(v => (
+          <label key={String(v)} className="form-check" style={{ cursor: 'pointer' }}>
+            <input type="radio" className="form-check-input"
+              name={`q_${question.question_id}__${respondentKey}`}
+              checked={contestado === v}
+              onChange={() => onChange(v)} />
+            <span className="form-check-label">{t(v ? 'yes' : 'no')}</span>
+          </label>
+        ))}
       </div>
     );
   }
@@ -586,7 +599,7 @@ function QuestionField({ question, value, onChange, readOnly, respondentKey }) {
   }
 
   if (control === 'checkboxes') {
-    const sel = Array.isArray(value) ? value : [];
+    const sel = opcionesMarcadas(value);
     return (
       <div>
         <label className="form-label">{question.question_text}{question.is_required && ' *'}</label>
@@ -645,7 +658,7 @@ function QuestionField({ question, value, onChange, readOnly, respondentKey }) {
   );
 }
 
-function formatReadOnlyValue(question, value) {
+function formatReadOnlyValue(question, value, t = s => s) {
   if (value === null || value === undefined || value === '') return '';
   // ③51 — el MISMO resolvedor que elige el control: cómo se muestra una respuesta guardada y
   // con qué se contestó son la misma pregunta. Dos criterios aquí divergirían (una pregunta
@@ -653,7 +666,7 @@ function formatReadOnlyValue(question, value) {
   const control = controlDeLaPregunta(question);
 
   if (control === 'switch') {
-    return value ? '✓' : '✗';
+    return t(valorDeSiNo(value) ? 'yes' : 'no');
   }
 
   if (control === 'radio_or_select') {
@@ -662,8 +675,7 @@ function formatReadOnlyValue(question, value) {
   }
 
   if (control === 'checkboxes') {
-    const sel = Array.isArray(value) ? value : String(value).split(',').filter(Boolean);
-    return sel
+    return opcionesMarcadas(value)
       .map(v => {
         const opt = (question.options || []).find(o => o.option_value === v);
         return opt ? opt.text : v;

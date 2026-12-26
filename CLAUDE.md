@@ -1020,6 +1020,10 @@ necesita el identificador que estampa el paso de personas).
 
 ### Lo que se PINTA — invariantes de pantalla
 
+- ⛔ **Una respuesta guardada vuelve como TEXTO** (`'false'`, `'a,b'`) y se lee en UN sitio,
+  `frontend/src/lib/respuestaGuardada.js`: `!!'false'` pintaba un «No» como «Sí». Un sí/no se elige entre
+  las dos opciones, porque «No» y «sin contestar» son distintos. El repaso del paso 7 dice cada respuesta
+  con `formatReadOnlyValue`, la misma pieza del cuestionario. Red: recorrido `un-no-guardado-sigue-siendo-no`.
 - **El cuestionario agrupa POR HIJO**: primero lo que no es de un hijo (solicitud y tutor), y después
   **una sección por hijo** con sus conjuntos dentro. ⛔ **Con UN solo hijo la pantalla no cambia** —
   sin nada que separar, una sección de primer nivel es ruido. ⛔ **La clave de la respuesta no se

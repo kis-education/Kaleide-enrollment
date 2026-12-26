@@ -640,8 +640,33 @@ const CONJUNTO_QUE_SUS_CONDICIONES_VACIAN = {
   }],
 };
 
-/** El catálogo que sirve el banco, con los dos conjuntos vacíos SOLO si el escenario lo pide. */
+/**
+ * Un sí/no, otro sin contestar y unas casillas. Lo guardado vuelve como TEXTO ('false', 'manana,tarde'),
+ * que es como lo guarda el KMS. Solo con `respuestasMode: 'como_texto'`, por lo mismo que los de arriba.
+ */
+const preguntaSuelta_ = (n, tipo, control, texto, options) => ({
+  set_id: 'set-e2e-tipos', question_id: `q-e2e-${n}`, display_order: 0,
+  question: { question_id: `q-e2e-${n}`, question_code: `e2e_${n}`.replace('-', '_'),
+    response_type_id: tipo, response_type_code: tipo, ui_widget: control, is_required: false,
+    audience_category_id: null, question_text: texto, help_text: '', placeholder_text: '', options, conditions: [] },
+});
+const CONJUNTO_DE_TIPOS = {
+  set_id: 'set-e2e-tipos', set_code: 'E2E_TIPOS', context_id: 'ctx-e2e', designation: 'Tipos (E2E)',
+  description: '', is_active: true, is_default_for_context: false,
+  items: [
+    preguntaSuelta_('sino', 'BOOLEAN', 'switch', 'Tiene hermanos en el centro', []),
+    preguntaSuelta_('sino2', 'BOOLEAN', 'switch', 'Vendrá en guagua', []),
+    preguntaSuelta_('casillas', 'MULTI_SELECT', 'checkboxes', 'Qué horario os interesa', [
+      { option_id: 'o-c-a', option_value: 'manana', text: 'Por la mañana' },
+      { option_id: 'o-c-b', option_value: 'tarde',  text: 'Por la tarde' },
+      { option_id: 'o-c-c', option_value: 'sabado', text: 'Los sábados' },
+    ]),
+  ],
+};
+
+/** El catálogo que sirve el banco, con los conjuntos especiales SOLO si el escenario los pide. */
 function catalogoConEscenario_(scenario) {
+  if (scenario && scenario.respuestasMode === 'como_texto') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_DE_TIPOS] };
   if (!scenario || !scenario.conjuntoVacio) return QUESTIONS;
   return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_SIN_PREGUNTAS, CONJUNTO_QUE_SUS_CONDICIONES_VACIAN] };
 }
@@ -727,7 +752,7 @@ export function buildHydrate(stage, preguntasMode, respuestasMode, viewerN, tuto
     // Por eso el modo de fallo aquí no siembra vacío — no manda catálogo.
     ...(preguntasMode === 'caido'
       ? { questions_no_disponible: true }
-      : { questions: catalogoConEscenario_({ conjuntoVacio }) }),
+      : { questions: catalogoConEscenario_({ conjuntoVacio, respuestasMode }) }),
     billing_splits: { payers: [], per_participant: [] },   // lo sobrescribe el despachador (ver `hydrateSession`)
     live_version:   1,
     admission:      null,
@@ -820,7 +845,13 @@ export function buildHydrate(stage, preguntasMode, respuestasMode, viewerN, tuto
       ...base,
       persons,
       relations,
-      responses: [{ question_id: 'q-e2e-1', respondent_id: FIXTURE.groupId, response_text: RESPUESTA_GUARDADA }],
+      responses: [
+        { question_id: 'q-e2e-1', respondent_id: FIXTURE.groupId, response_text: RESPUESTA_GUARDADA },
+        ...(respuestasMode !== 'como_texto' ? [] : [
+          { question_id: 'q-e2e-sino', respondent_id: FIXTURE.groupId, response_text: 'false' },
+          { question_id: 'q-e2e-casillas', respondent_id: FIXTURE.groupId, response_text: 'manana,tarde' },
+        ]),
+      ],
       // ⭐ `0º.tricies.quindecies` — LOS SEIS CAMPOS QUE PROYECTA EL KMS REAL
       // (`enr_wizardHydrateCompute_`, `kms-server/enr/wizard-datalayer.gs`): `file_id`,
       // `rec_type_code`, `file_name`, `description`, `created_at`, `owner_person_ids`.

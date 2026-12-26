@@ -14,6 +14,7 @@ import StepUpReverify from '../../components/StepUpReverify';
 import { openDocument } from '../../utils/documentProxy';
 import { translateRelationLabel, translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 import { fechaLegible } from '../../utils/fechas'; // 0º.vicies.sexies: EL único formateador
+import { formatReadOnlyValue } from '../../shared/QbSetRenderer';
 import { CONSENT_TEXTS } from '../../consentTexts';
 import * as log from '../../logger';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
@@ -604,7 +605,22 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
       .catch(() => {});
   }, [programaDeLaSolicitud]); // eslint-disable-line
 
-  const allQuestions = questionSets.flatMap(s => s.questions || []);
+  // Lo contestado en el cuestionario, en el orden del catálogo y dicho como se lee en el paso 5. Con
+  // varias personas contestando la misma pregunta se dice de quién es cada respuesta.
+  const respuestasDelRepaso = (() => {
+    const guardadas = Object.entries(questions || {});
+    const vistas = new Set();
+    return questionSets.flatMap(s => s.items || []).flatMap(({ question: q }) => {
+      if (!q || vistas.has(q.question_id)) return [];
+      vistas.add(q.question_id);
+      return guardadas.filter(([k]) => k.split('__')[0] === q.question_id).map(([key, val]) => {
+        const persona = (persons || []).find(p => (p.person_id || p._uid) === key.split('__')[1]);
+        const nombre = persona && [persona.first_name, persona.last_name].filter(Boolean).join(' ');
+        return { key, label: nombre ? `${q.question_text} · ${nombre}` : q.question_text,
+                 value: formatReadOnlyValue(q, val, t) };
+      }).filter(r => r.value !== '');
+    });
+  })();
 
   // Resolve a lookup ID to its human-readable label
   const resolveLabel = (list, id) => {
@@ -1088,16 +1104,11 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
           which clashes with the review layout. Keeping the dedicated DataRow
           path here is shorter than rebuilding that summary on top of the
           renderer's per-input markup. */}
-      {allQuestions.length > 0 && Object.keys(questions || {}).length > 0 && (
+      {respuestasDelRepaso.length > 0 && (
         <SectionCard title={t('step.questions')} icon="bi-chat-square-text-fill">
-          {Object.entries(questions || {}).map(([key, val], i) => {
-            if (val === '' || val === null || val === undefined || val === false) return null;
-            const [qid] = key.split('__');
-            const q = allQuestions.find(qq => qq.question_id === qid);
-            if (!q) return null;
-            const displayVal = Array.isArray(val) ? val.join(', ') : String(val);
-            return <DataRow key={i} label={q.question_text || qid} value={displayVal} />;
-          })}
+          <div data-e2e="repaso-respuestas">
+            {respuestasDelRepaso.map(r => <DataRow key={r.key} label={r.label} value={r.value} />)}
+          </div>
         </SectionCard>
       )}
 

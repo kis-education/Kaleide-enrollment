@@ -5539,6 +5539,69 @@ async function caminoRespuestasVuelven(page, base) {
 }
 
 /**
+ * UN «NO» GUARDADO SIGUE SIENDO «NO», Y UNAS CASILLAS GUARDADAS NO SALEN EN BLANCO.
+ *
+ * El KMS guarda las respuestas como texto. Al volver, un «No» se pintaba como «Sí» y las casillas
+ * salían vacías, así que el clic siguiente borraba lo que había. Y el repaso del paso 7 no llegaba a
+ * enseñar ni una respuesta: leía `questions` donde el catálogo trae `items`.
+ */
+async function caminoUnNoGuardadoSigueSiendoNo(page, base) {
+  const c = new Camino('un-no-guardado-sigue-siendo-no')
+  scenario.stage = 'lista_para_enviar'
+  scenario.respuestasMode = 'como_texto'
+  // Por la POSICIÓN (Sí primero) y no por la prosa: el idioma del robot no lo fija este camino.
+  const sondaTipos = () => ({
+    sino: [...document.querySelectorAll('[data-e2e="pregunta-si-no"]')]
+      .map(d => [...d.querySelectorAll('input[type=radio]')].map(r => r.checked)),
+    casillas: [...document.querySelectorAll('.kis-card input[type=checkbox]')].map(x => x.checked),
+    campos: document.querySelectorAll('input, textarea').length,
+  })
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForSelector('[data-e2e="repaso-respuestas"]', { timeout: 15000 }).catch(() => {})
+    const filas = await page.evaluate(() => [...document.querySelectorAll('[data-e2e="repaso-respuestas"] > div')]
+      .map(f => [...f.children].map(x => (x.textContent || '').trim())))
+    const de = texto => (filas.find(f => f[0] === texto) || [])[1]
+    c.afirmar('el repaso enseña las tres respuestas y ninguna más', filas.length === 3,
+      `filas del repaso = ${JSON.stringify(filas)}`)
+    c.afirmar('el repaso dice «No», no «false» ni «Sí»', de('Tiene hermanos en el centro') === 'No',
+      `dice «${de('Tiene hermanos en el centro')}»`)
+    c.afirmar('el repaso dice las opciones por su nombre',
+      de('Qué horario os interesa') === 'Por la mañana, Por la tarde', `dice «${de('Qué horario os interesa')}»`)
+
+    if (!await irAPreguntas(c, page)) return c
+    await page.waitForSelector('[data-e2e="pregunta-si-no"]', { timeout: 15000 }).catch(() => {})
+    const v = await page.evaluate(sondaTipos)
+    c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, v.campos)
+    c.afirmar('el «No» guardado sale marcado como «No»',
+      JSON.stringify(v.sino[0]) === '[false,true]', `[Sí, No] = ${JSON.stringify(v.sino[0])}`)
+    c.afirmar('lo que nadie ha contestado sale sin marcar',
+      JSON.stringify(v.sino[1]) === '[false,false]', `[Sí, No] = ${JSON.stringify(v.sino[1])}`)
+    if (!c.afirmar('las casillas guardadas salen marcadas',
+      JSON.stringify(v.casillas) === '[true,true,false]', `casillas = ${JSON.stringify(v.casillas)}`)) return c
+
+    // Marcar la tercera AÑADE: es donde se perdía lo que ya había.
+    await page.locator('.kis-card input[type=checkbox]').nth(2).click()
+    await page.locator('[data-e2e="pregunta-si-no"]').nth(1).locator('input').nth(1).click()
+    const antes = llamadas('saveResponses').length
+    await page.locator('button.btn-primary-kis:not([data-e2e])').last().click()
+    const t0 = Date.now()
+    while (llamadas('saveResponses').length === antes && Date.now() - t0 < 20000) await page.waitForTimeout(200)
+    const envio = llamadas('saveResponses').slice(antes)[0]
+    const texto = id => ((envio && envio.payload.responses) || []).filter(r => r.question_id === id).map(r => r.response_text).join('|')
+    c.afirmar('al añadir una opción se guardan las TRES', texto('q-e2e-casillas') === 'manana,tarde,sabado',
+      `se mandó «${texto('q-e2e-casillas')}»`)
+    c.afirmar('contestar «No» se manda como respuesta', texto('q-e2e-sino2') === 'false',
+      `se mandó «${texto('q-e2e-sino2')}»`)
+    await esperarSilencioDeRed(15000, 800)
+  } finally {
+    scenario.respuestasMode = 'ok'
+    scenario.stage = 'hasta_preguntas'
+  }
+  return c
+}
+
+/**
  * DL-E49 §8 · EDITAR DESPUÉS DE ENVIAR INVALIDA ESE ENVÍO, Y LA FAMILIA SE ENTERA.
  *
  * ── Qué cubría antes, y por qué ya no puede ────────────────────────────────────────
@@ -12981,6 +13044,8 @@ const CAMINOS = [
   { nombre: 'avisar-al-otro-tutor', fn: caminoAvisarAlOtroTutor, minLlamadas: 1, minElementos: 11 },
   // Cola 18.bis.25 — lo que la familia escribió sigue ahí cuando vuelve.
   { nombre: 'respuestas-vuelven', fn: caminoRespuestasVuelven, minLlamadas: 1, minElementos: 11 },
+  // Lo guardado vuelve como texto: un «No» sigue siendo «No», y unas casillas no salen en blanco.
+  { nombre: 'un-no-guardado-sigue-siendo-no', fn: caminoUnNoGuardadoSigueSiendoNo, minLlamadas: 1, minElementos: 11 },
   // ②24.sexies — cuando el servidor descarta el cuestionario, la familia se entera.
   { nombre: 'respuestas-rechazadas-se-dicen', fn: caminoRespuestasRechazadasSeDicen, minLlamadas: 1, minElementos: 11 },
   // 18.bis.84 — «apuntado» no es «guardado»: el asistente vuelve a preguntar cómo acabó el
