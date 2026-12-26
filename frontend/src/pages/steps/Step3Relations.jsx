@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
-import { fetchLookups } from '../../api';
 import { translateRelationLabel } from '../../utils/enumLabels';
 import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
+import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
 function parseBool(val) {
   if (typeof val === 'boolean') return val;
@@ -98,15 +99,12 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
   const [relationTypes, setRelationTypes] = useState([]);
   const [highlightEdit, setHighlightEdit] = useState(false);
 
-  useEffect(() => {
-    // Idioma en la petición: la caché de catálogos va por idioma (ver `api.js`, 2026-08-19).
-    fetchLookups(i18n.language)
-      .then(data => {
-        log.info('Step3: fetchLookups relationTypes', { count: data.relationTypes?.length, data: JSON.stringify(data.relationTypes) });
-        if (data.relationTypes?.length) setRelationTypes(data.relationTypes);
-      })
-      .catch(err => log.error('Step3: fetchLookups failed', { message: err.message }));
-  }, []);
+  // Sin la lista de parentescos este paso NO se puede completar (el parentesco es obligatorio), así que
+  // si no llega se dice y se puede volver a pedir.
+  const listas = useListasDelColegio({
+    paso: 'Step3', claves: ['relationTypes'], idioma: i18n.language,
+    alLlegar: (data) => { if (data.relationTypes?.length) setRelationTypes(data.relationTypes); },
+  });
 
   const updateRelation = (idx, updates) => {
     setRelations(prev => prev.map((r, i) => {
@@ -228,6 +226,8 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
 
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
 
+      <AvisoListasNoCargadas listas={listas} texto={t('listas.parentescos')} />
+
       {!locked && uncoveredApplicants.length > 0 && (
         <div className="field-error mb-3">
           <i className="bi bi-exclamation-triangle-fill me-2" />
@@ -235,13 +235,13 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
           {': '}{t('error.custodial_required')}
         </div>
       )}
-      {!locked && missingRelationTypeGa && (
+      {!locked && !listas.faltan && missingRelationTypeGa && (
         <div className="field-error mb-3">
           <i className="bi bi-exclamation-triangle-fill me-2" />
           {t('error.relation_type_required')}
         </div>
       )}
-      {!locked && missingRelationTypeAa && (
+      {!locked && !listas.faltan && missingRelationTypeAa && (
         <div className="field-error mb-3">
           <i className="bi bi-exclamation-triangle-fill me-2" />
           {t('error.relation_type_required_siblings')}

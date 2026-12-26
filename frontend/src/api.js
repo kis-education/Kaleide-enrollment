@@ -227,9 +227,13 @@ export function avisarATutor(resumeToken, personId, identidad) {
   });
 }
 
-export function fetchLookups(lang) {
+/**
+ * `deNuevo` se salta la copia: es el «volver a intentarlo» de un paso cuya lista llegó vacía. La copia
+ * vieja solo se sustituye si la petición nueva llega.
+ */
+export function fetchLookups(lang, { deNuevo = false } = {}) {
   const key = _clave(lang);
-  if (_lookupsCache[key])  return Promise.resolve(_lookupsCache[key]);
+  if (_lookupsCache[key] && !deNuevo) return Promise.resolve(_lookupsCache[key]);
   if (_lookupsFlight[key]) return _lookupsFlight[key];
   _lookupsFlight[key] = gasCall('fetchLookups', { language: key })
     .then(data  => { _lookupsCache[key] = data; delete _lookupsFlight[key]; return data; })

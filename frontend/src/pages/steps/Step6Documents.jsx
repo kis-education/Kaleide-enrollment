@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
-import { gasCall, fetchLookups, identidadDelEnlace } from '../../api';
+import { gasCall, identidadDelEnlace } from '../../api';
 import { openDocument } from '../../utils/documentProxy';
 import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import StepUpReverify from '../../components/StepUpReverify';
 import * as log from '../../logger';
+import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { formaDeDocumentosDelPaso_ } from './documentShape';  // 0º.tricies.quindecies: forma canónica de un documento (un solo sitio)
 import { comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 · DL-R19: un solo sitio decide si se recomprime
@@ -586,15 +588,14 @@ export default function Step6Documents({ onNext, onBack, locked, onUnlock, saveP
   // guardada el servidor devuelve la descripción de la ficha, o sea lo mismo que ahora — el
   // cambio de idioma nunca deja la lista vacía.
   const [tiposDeDocumento, setTiposDeDocumento] = useState([]);
-  useEffect(() => {
-    fetchLookups(i18n.language)
-      .then(data => {
-        const tipos = (data && data.recTypesInterestedParty) || [];
-        log.info('Step6: tipos de documento del catálogo', { count: tipos.length, idioma: i18n.language });
-        if (tipos.length) setTiposDeDocumento(tipos.filter(tp => tp && tp.code));
-      })
-      .catch(err => log.error('Step6: fetchLookups failed', { message: err.message }));
-  }, [i18n.language]);
+  const listas = useListasDelColegio({
+    paso: 'Step6', claves: ['recTypesInterestedParty'], idioma: i18n.language,
+    alLlegar: (data) => {
+      const tipos = (data && data.recTypesInterestedParty) || [];
+      log.info('Step6: tipos de documento del catálogo', { count: tipos.length, idioma: i18n.language });
+      if (tipos.length) setTiposDeDocumento(tipos.filter(tp => tp && tp.code));
+    },
+  });
 
   // RE-SEMBRADO: si los archivos del servidor llegan DESPUÉS de montar esta pantalla, la
   // lista los incorpora en vez de quedarse con la foto del primer instante.
@@ -758,6 +759,8 @@ export default function Step6Documents({ onNext, onBack, locked, onUnlock, saveP
       <StepNav position="top" onBack={handleBack} onNext={handleNext} savePending={savePending} />
 
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
+
+      {!locked && <AvisoListasNoCargadas listas={listas} texto={t('listas.documentos')} />}
 
       {/* ②27 — quitar un documento exige el código de un solo uso, igual que subirlo. Si la
           ventana se agotó, se pide aquí y al acertar se repite el gesto ya confirmado. */}

@@ -191,8 +191,13 @@ function lookupsSegunEscenario_(scenario) {
     : (scenario && scenario.catalogoPaisesSinPrefijos)
       ? { countries: (LOOKUPS.countries || []).map(c => ({ ...c, dial: null })), countriesReason: null }
       : {};
+  // Una respuesta que LLEGA con estas listas vacías: es lo que manda el KMS cuando la lectura de esas
+  // tablas cae (cada una degrada a `[]` por su cuenta). No es lo mismo que el catálogo entero caído.
+  const aMedias = (scenario && scenario.listasVacias)
+    ? { relationTypes: [], allergies: [], recTypesInterestedParty: [] }
+    : {};
   if (modo !== 'appsheet' && modo !== 'ilegible') {
-    return { ...LOOKUPS, programs: programas, ...sexo, ...neae, ...idiomas, ...paises };
+    return { ...LOOKUPS, programs: programas, ...sexo, ...neae, ...idiomas, ...paises, ...aMedias };
   }
   const convertir = modo === 'appsheet'
     ? aFormatoAppSheet_

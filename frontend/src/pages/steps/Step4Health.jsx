@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
-import { fetchLookups, saveNeae } from '../../api';
+import { saveNeae } from '../../api';
 import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
+import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
 // ── NEAE enums (fixed catalogues; design kis-app neae-module-2026-07-12.md) ──
 // El staging siempre escribe provenance=FAMILY_DECLARED server-side. Q4
@@ -529,41 +531,39 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
   const [diagOpts, setDiagOpts] = useState([]);
   const [diagNoDisponible, setDiagNoDisponible] = useState(false);
 
-  useEffect(() => {
-    // Idioma en la petición: la caché de catálogos va por idioma (ver `api.js`, 2026-08-19).
-    fetchLookups(i18n.language)
-      .then(data => {
-        setAllergiesOpts(data.allergies || []);
-        setDietaryOpts(data.dietary   || []);
-        setMedicalOpts(data.medical   || []);
+  const listas = useListasDelColegio({
+    paso: 'Step4', claves: ['allergies', 'dietary', 'medical'], idioma: i18n.language,
+    alLlegar: (data) => {
+      setAllergiesOpts(data.allergies || []);
+      setDietaryOpts(data.dietary   || []);
+      setMedicalOpts(data.medical   || []);
 
-        const cats = ((data && data.neaeCategories)   || []).filter(v => v && v.code);
-        const sups = ((data && data.neaeSupportTypes) || []).filter(v => v && v.code);
-        const amb  = ((data && data.neaeScopes)        || []).filter(v => v && v.code);
-        const diag = ((data && data.neaeDiagnosisStatuses) || []).filter(v => v && v.code);
-        log.info('Step4: catálogos NEAE del servidor', {
-          categorias: cats.length, motivoCategorias: (data && data.neaeCategoriesReason) || null,
-          apoyos: sups.length, motivoApoyos: (data && data.neaeSupportTypesReason) || null,
-          ambitos: amb.length, motivoAmbitos: (data && data.neaeScopesReason) || null,
-          diagnostico: diag.length, motivoDiagnostico: (data && data.neaeDiagnosisStatusesReason) || null,
-        });
-        setCategoriasOpts(cats);
-        setCategoriasNoDisponible(cats.length === 0);
-        setApoyosOpts(sups);
-        setApoyosNoDisponible(sups.length === 0);
-        setAmbitosOpts(amb);
-        setAmbitosNoDisponible(amb.length === 0);
-        setDiagOpts(diag);
-        setDiagNoDisponible(diag.length === 0);
-      })
-      .catch(err => {
-        log.error('Step4: fetchLookups failed', { message: err && err.message });
-        setCategoriasNoDisponible(true);
-        setApoyosNoDisponible(true);
-        setAmbitosNoDisponible(true);
-        setDiagNoDisponible(true);
+      const cats = ((data && data.neaeCategories)   || []).filter(v => v && v.code);
+      const sups = ((data && data.neaeSupportTypes) || []).filter(v => v && v.code);
+      const amb  = ((data && data.neaeScopes)        || []).filter(v => v && v.code);
+      const diag = ((data && data.neaeDiagnosisStatuses) || []).filter(v => v && v.code);
+      log.info('Step4: catálogos NEAE del servidor', {
+        categorias: cats.length, motivoCategorias: (data && data.neaeCategoriesReason) || null,
+        apoyos: sups.length, motivoApoyos: (data && data.neaeSupportTypesReason) || null,
+        ambitos: amb.length, motivoAmbitos: (data && data.neaeScopesReason) || null,
+        diagnostico: diag.length, motivoDiagnostico: (data && data.neaeDiagnosisStatusesReason) || null,
       });
-  }, []); // eslint-disable-line
+      setCategoriasOpts(cats);
+      setCategoriasNoDisponible(cats.length === 0);
+      setApoyosOpts(sups);
+      setApoyosNoDisponible(sups.length === 0);
+      setAmbitosOpts(amb);
+      setAmbitosNoDisponible(amb.length === 0);
+      setDiagOpts(diag);
+      setDiagNoDisponible(diag.length === 0);
+    },
+    alFallar: () => {
+      setCategoriasNoDisponible(true);
+      setApoyosNoDisponible(true);
+      setAmbitosNoDisponible(true);
+      setDiagNoDisponible(true);
+    },
+  });
 
   const updateHealth = (i, val) => {
     const pid = idSolicitante(applicants[i]) || (healthData[i] && healthData[i].person_id);
@@ -697,6 +697,8 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
           {t('health.load_failed')}
         </div>
       )}
+
+      {!locked && applicants.length > 0 && <AvisoListasNoCargadas listas={listas} texto={t('listas.salud')} />}
 
       <div onClick={locked ? () => { setHighlightEdit(true); setTimeout(() => setHighlightEdit(false), 600); } : touchActivity}>
       <fieldset disabled={locked} style={{ border: 'none', padding: 0, margin: 0, pointerEvents: locked ? 'none' : undefined }}>

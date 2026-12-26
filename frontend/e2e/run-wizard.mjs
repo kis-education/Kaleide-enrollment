@@ -11331,6 +11331,83 @@ async function irAVinculos(c, page) {
 }
 
 /**
+ * UNA LISTA DEL COLEGIO QUE NO LLEGA SE DICE, y se puede volver a pedir (pasos 3, 4 y 6).
+ *
+ * Sin la lista de parentescos el paso 3 no se puede completar; sin la de alergias no se puede apuntar una;
+ * sin los tipos de documento la subida puede fallar. Los tres lo callaban.
+ *   FASE A — la petición entera cae: los tres avisan y, al reintentar, llegan las opciones.
+ *   FASE B — la respuesta llega con listas VACÍAS y queda en la copia: el reintento tiene que ir a la red.
+ */
+async function caminoLaListaQueNoLlegaSeDice(page, base) {
+  const c = new Camino('la-lista-que-no-llega-se-dice')
+  const AVISO = '[data-e2e="listas-no-cargadas"]'
+  const REINTENTAR = '[data-e2e="listas-reintentar"]'
+  const PASOS = [[5, 'Documentos', /tipos de documento|document types/i], [3, 'Salud', /alergias|allergies/i],
+    [2, 'Vínculos', /parentescos|relationships/i]]
+  const retroceder = async (idx, nombre) => {
+    for (let i = 0; i < 8 && (await dondeEstoy(page)) > idx; i++) {
+      const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+      if (!atras) break
+      await atras.click()
+      await page.waitForTimeout(250)
+    }
+    const donde = await dondeEstoy(page)
+    if (!c.afirmar(`se llega al paso de ${nombre}`, donde === idx, `se quedó en el índice ${donde}`)) return false
+    await desbloquear(page)
+    await page.waitForTimeout(LATENCY + 500)
+    return true
+  }
+  const parentescos = () => page.$$eval('select.form-select-sm option', os => os.map(o => o.value).filter(Boolean).length)
+  c.esperarErrorConsola(/fetchLookups/, 'el catálogo está caído a propósito en este recorrido')
+  scenario.stage = 'hasta_preguntas'
+  scenario.catalogosMode = 'caido'
+  try {
+    // ── FASE A ──
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    for (const [idx, nombre, re] of PASOS) {
+      if (!await retroceder(idx, nombre)) return c
+      const texto = (await page.locator(AVISO).allInnerTexts()).join(' ')
+      c.afirmar(`${nombre} dice que su lista no se pudo cargar`, re.test(texto),
+        `el aviso leído fue ${JSON.stringify(texto.slice(0, 160))}`)
+    }
+    if (!c.afirmar('ANCLA · sin la lista no hay ningún parentesco que elegir', (await parentescos()) === 0,
+      'el simulacro sirvió parentescos con el catálogo caído')) return c
+    c.afirmar('no se le pide elegir lo que no puede elegir',
+      !/Selecciona el tipo de relaci|Please select (a|the) relationship type/i.test(await page.evaluate(() => document.body.innerText)),
+      'sale «selecciona el tipo de relación» sin ninguna opción en el desplegable')
+    if (!c.afirmar('se puede volver a pedir', (await page.locator(REINTENTAR).count()) === 1, 'no hay botón')) return c
+    scenario.catalogosMode = null
+    await page.locator(REINTENTAR).click()
+    await page.waitForTimeout(LATENCY + 900)
+    const n = await parentescos()
+    c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, n)
+    c.afirmar('al reintentar llegan los parentescos', n > 0, 'el desplegable sigue sin opciones')
+    c.afirmar('y el aviso se va', (await page.locator(AVISO).count()) === 0, 'el aviso sigue con la lista cargada')
+
+    // ── FASE B ──
+    scenario.listasVacias = true
+    await page.goto('about:blank')
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    for (const [idx, nombre, re] of PASOS) {
+      if (!await retroceder(idx, nombre + ' (listas vacías)')) return c
+      const texto = (await page.locator(AVISO).allInnerTexts()).join(' ')
+      c.afirmar(`${nombre} lo dice también si la lista llega vacía`, re.test(texto),
+        `el aviso leído fue ${JSON.stringify(texto.slice(0, 160))}`)
+    }
+    scenario.listasVacias = false
+    if (!c.afirmar('se puede volver a pedir la lista vacía', (await page.locator(REINTENTAR).count()) === 1, 'no hay botón')) return c
+    await page.locator(REINTENTAR).click()
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('el reintento va a la red y no a la copia vacía', (await parentescos()) > 0,
+      'el desplegable sigue sin opciones: se sirvió otra vez la respuesta a medias guardada')
+    return c
+  } finally {
+    scenario.catalogosMode = null
+    scenario.listasVacias = false
+  }
+}
+
+/**
  * `0º.septvicies` — UNA DECLARACIÓN, UNA FILA (DL-S45, Diego 2026-08-21).
  *
  * Hasta el 2026-08-22 el paso 3 empujaba, por cada par de hermanos NUEVO, **la fila
@@ -13139,6 +13216,8 @@ const CAMINOS = [
   // 2026-08-20 — la ventana de los 10 min es de INACTIVIDAD: la actividad la reinicia,
   // el aviso sale dos minutos antes y una RECARGA vuelve a pedir el código.
   { nombre: 'ventana-por-inactividad', fn: caminoVentanaPorInactividad,
+    minLlamadas: REAL ? 0 : 1, minElementos: REAL ? 0 : 1 },
+  { nombre: 'la-lista-que-no-llega-se-dice', fn: caminoLaListaQueNoLlegaSeDice,
     minLlamadas: REAL ? 0 : 1, minElementos: REAL ? 0 : 1 },
   { nombre: 'documentos-vuelven', fn: caminoDocumentosVuelven,
     minLlamadas: REAL ? 0 : 1, minElementos: REAL ? 0 : 3 },
