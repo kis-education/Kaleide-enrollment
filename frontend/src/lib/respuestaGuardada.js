@@ -14,8 +14,29 @@ export function valorDeSiNo(valor) {
   return texto === 'true' || texto === '1';
 }
 
-/** Las opciones marcadas de unas casillas, vengan de la pantalla (lista) o del servidor (texto). */
-export function opcionesMarcadas(valor) {
+/**
+ * Las opciones marcadas de unas casillas, vengan de la pantalla (lista) o del servidor (texto).
+ *
+ * El valor de una opción puede llevar una coma («Lunes, miércoles»), así que se casa contra las que
+ * declara la pregunta, la más larga primero; lo que no case (una opción retirada) sale igual.
+ * ⛔ Es la MISMA cuenta que `qb_opcionesMarcadas_` del KMS (`kms-server/_shared/criterios.gs`).
+ */
+export function opcionesMarcadas(valor, opciones) {
   if (Array.isArray(valor)) return valor;
-  return String(valor ?? '').split(',').map(v => v.trim()).filter(Boolean);
+  const norma = v => String(v).trim().toLowerCase();
+  const declarado = new Map();
+  (opciones || []).forEach(({ option_value: v } = {}) => {
+    if (v !== undefined && v !== null && norma(v)) declarado.set(norma(v), v);
+  });
+  const trozos = String(valor ?? '').split(',');
+  const marcadas = [];
+  for (let i = 0; i < trozos.length; i++) {
+    let fin = trozos.length;
+    while (fin > i && !declarado.has(norma(trozos.slice(i, fin).join(',')))) fin--;
+    if (fin > i) {
+      marcadas.push(declarado.get(norma(trozos.slice(i, fin).join(','))));
+      i = fin - 1;
+    } else if (trozos[i].trim()) marcadas.push(trozos[i].trim());
+  }
+  return marcadas;
 }

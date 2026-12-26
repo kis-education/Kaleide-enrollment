@@ -672,8 +672,8 @@ const CONJUNTO_QUE_SUS_CONDICIONES_VACIAN = {
 };
 
 /**
- * Un sí/no, otro sin contestar y unas casillas. Lo guardado vuelve como TEXTO ('false', 'manana,tarde'),
- * que es como lo guarda el KMS. Solo con `respuestasMode: 'como_texto'`, por lo mismo que los de arriba.
+ * Un sí/no, otro sin contestar y unas casillas. Lo guardado vuelve como TEXTO ('false', 'manana,tarde…'),
+ * que es como lo guarda el KMS, y el valor de una opción lleva su propia coma. Solo con `respuestasMode: 'como_texto'`, por lo mismo que los de arriba.
  */
 const preguntaSuelta_ = (n, tipo, control, texto, options) => ({
   set_id: 'set-e2e-tipos', question_id: `q-e2e-${n}`, display_order: 0,
@@ -689,7 +689,7 @@ const CONJUNTO_DE_TIPOS = {
     preguntaSuelta_('sino2', 'BOOLEAN', 'switch', 'Vendrá en guagua', []),
     preguntaSuelta_('casillas', 'MULTI_SELECT', 'checkboxes', 'Qué horario os interesa', [
       { option_id: 'o-c-a', option_value: 'manana', text: 'Por la mañana' },
-      { option_id: 'o-c-b', option_value: 'tarde',  text: 'Por la tarde' },
+      { option_id: 'o-c-b', option_value: 'tarde, hasta las 17', text: 'Por la tarde' },
       { option_id: 'o-c-c', option_value: 'sabado', text: 'Los sábados' },
     ]),
   ],
@@ -894,7 +894,7 @@ export function buildHydrate(stage, preguntasMode, respuestasMode, viewerN, tuto
         { question_id: 'q-e2e-1', respondent_id: FIXTURE.groupId, response_text: RESPUESTA_GUARDADA },
         ...(respuestasMode !== 'como_texto' ? [] : [
           { question_id: 'q-e2e-sino', respondent_id: FIXTURE.groupId, response_text: 'false' },
-          { question_id: 'q-e2e-casillas', respondent_id: FIXTURE.groupId, response_text: 'manana,tarde' },
+          { question_id: 'q-e2e-casillas', respondent_id: FIXTURE.groupId, response_text: 'manana,tarde, hasta las 17' },
         ]),
       ],
       // ⭐ `0º.tricies.quindecies` — LOS SEIS CAMPOS QUE PROYECTA EL KMS REAL

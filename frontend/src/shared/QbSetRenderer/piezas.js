@@ -285,7 +285,7 @@ export function obligatoriasSinContestar({ sets = [], responses, persons = [], g
     if (!q.is_required || vistas.has(key) || !sePuedeContestar_(q)) return;
     vistas.add(key);
     const valor = respuestasEfectivas[key];
-    const vacia = controlDeLaPregunta(q) === 'checkboxes' ? !opcionesMarcadas(valor).length : sinValor_(valor);
+    const vacia = controlDeLaPregunta(q) === 'checkboxes' ? !opcionesMarcadas(valor, q.options).length : sinValor_(valor);
     if (vacia) faltan.push({ key, pregunta: q.question_text || '', nombre });
   };
   sets.forEach(set => {

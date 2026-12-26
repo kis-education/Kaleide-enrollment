@@ -405,7 +405,7 @@ function CampoDeLaPregunta({ question, value, onChange, readOnly, respondentKey,
   }
 
   if (control === 'checkboxes') {
-    const sel = opcionesMarcadas(value);
+    const sel = opcionesMarcadas(value, question.options);
     return (
       <div>
         <label className="form-label">{question.question_text}{question.is_required && ' *'}</label>
@@ -481,7 +481,7 @@ function formatReadOnlyValue(question, value, t = s => s) {
   }
 
   if (control === 'checkboxes') {
-    return opcionesMarcadas(value)
+    return opcionesMarcadas(value, question.options)
       .map(v => {
         const opt = (question.options || []).find(o => o.option_value === v);
         return opt ? opt.text : v;

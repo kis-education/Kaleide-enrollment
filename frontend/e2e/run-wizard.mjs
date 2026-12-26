@@ -5653,7 +5653,7 @@ async function caminoUnNoGuardadoSigueSiendoNo(page, base) {
     while (llamadas('saveResponses').length === antes && Date.now() - t0 < 20000) await page.waitForTimeout(200)
     const envio = llamadas('saveResponses').slice(antes)[0]
     const texto = id => ((envio && envio.payload.responses) || []).filter(r => r.question_id === id).map(r => r.response_text).join('|')
-    c.afirmar('al añadir una opción se guardan las TRES', texto('q-e2e-casillas') === 'manana,tarde,sabado',
+    c.afirmar('al añadir una opción se guardan las TRES', texto('q-e2e-casillas') === 'manana,tarde, hasta las 17,sabado',
       `se mandó «${texto('q-e2e-casillas')}»`)
     c.afirmar('contestar «No» se manda como respuesta', texto('q-e2e-sino2') === 'false',
       `se mandó «${texto('q-e2e-sino2')}»`)
