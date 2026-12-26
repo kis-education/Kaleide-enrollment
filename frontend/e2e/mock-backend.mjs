@@ -234,6 +234,18 @@ function repartoPorHijoDoble_() {
     { applicant_person_id: FIXTURE.applicant2Id, payers: de(20, 80) }] }
 }
 
+/**
+ * Lo que el servidor devuelve de los permisos YA contestados: cada uso de imagen con su clave. `juntos`
+ * es la forma de un KMS anterior, que mandaba los cuatro usos bajo su tipo.
+ */
+function permisosYaDadosDoble_(modo) {
+  const usos = modo === 'juntos' ? { IMAGE_RIGHTS: false } : {
+    IMAGE_RIGHTS_INTERNAL_GALLERY: true, IMAGE_RIGHTS_NEWSLETTER: true,
+    IMAGE_RIGHTS_SOCIAL_MEDIA: false, IMAGE_RIGHTS_WEB_PUBLIC: false }
+  return { v: 'v1', gen: { GDPR_SCHOOL: true, COMMERCIAL_COMMS: false, PLATFORM_GROUPS: true },
+    img: { [FIXTURE.applicantId]: { ...usos }, [FIXTURE.guardian1Id]: { ...usos } } }
+}
+
 // ★ CLI 468 — EL PAQUETE DE FIRMA ES DE UN HIJO, no de la solicitud. La Carta y el Contrato
 // los genera el KMS POR EXPEDIENTE, así que dos hermanos admitidos tienen ficheros DISTINTOS;
 // servir los mismos para los dos dejaba al recorrido incapaz de notar que el segundo estaba
@@ -1186,6 +1198,7 @@ export function createDispatcher(scenario, record) {
       // lectura caída deja `billing_splits` vacío mientras `getSavedBillingSplits` —que es OTRA
       // llamada— sigue trayendo el 60/40 de verdad. Ése es el caso en que el paso 8 sembraba
       // 100/0 y ya no se dejaba corregir: el tutor firmaría un reparto que no es el pactado.
+      if (scenario.permisosYaDados) h.gdpr_consents = permisosYaDadosDoble_(scenario.permisosYaDados);
       if (scenario.repartoPorHijo) h.billing_splits = repartoPorHijoDoble_();
       if (scenario.repartoDegradaEnLaHidratacion || scenario.repartoIlegible) {
         h.billing_splits = { payers: [], per_participant: [] };

@@ -13224,6 +13224,119 @@ async function caminoRepartoPorHijoNoSePisa(page, base) {
 }
 
 /**
+ * LOS PERMISOS YA DADOS NO SE RETIRAN SOLOS (drenaje `:08` v2845).
+ *
+ * El paso 9 manda todas sus casillas, y en el registro legal vale la última respuesta. Al volver, los
+ * permisos de imagen salían sin marcar ⇒ continuar escribía «no» sobre los que el tutor había dado.
+ */
+async function caminoPermisosYaDados(page, base) {
+  const c = new Camino('permisos-ya-dados-no-se-retiran')
+  scenario.stage = 'firma'
+  scenario.aterrizarEnGdpr = true
+  scenario.sesionFirmaActivaHijo = 1
+  const HECHO = { billing_confirmed: true, gdpr_completed: true, review_completed: false, signed: false }
+  const USOS = ['INTERNAL_GALLERY', 'NEWSLETTER', 'SOCIAL_MEDIA', 'WEB_PUBLIC']
+  const HIJO = FIXTURE.applicantId
+
+  /** Página nueva en el paso 9; con el paso ya dado se aterriza en el 10 y se vuelve atrás. */
+  const llegar = async (marca, hecho) => {
+    await esperarSilencioDeRed(15000, 1200)
+    await page.goto(base + `/?e2e=${marca}#/`, { waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(300)
+    if (!await entrarPorElEnlace(c, page, base)) return false
+    await page.waitForTimeout(LATENCY + 1200)
+    if (hecho) {
+      const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+      if (atras) await atras.click()
+      await page.waitForTimeout(600)
+    }
+    return (await dondeEstoy(page)) === 8
+  }
+  const casilla = (id) => page.$eval('#' + id, n => (n.indeterminate ? '-' : n.checked ? 'si' : 'no')).catch(() => null)
+  const deImagen = (sujeto) => Promise.all(USOS.map(u => casilla(`img_${sujeto}_IMAGE_RIGHTS_${u}`)))
+  const aviso = async () => !!(await page.$('[data-testid="gdpr-sin-conocer"]'))
+  /** El paso ya dado llega en solo lectura: «Editar» lo abre. */
+  const editar = async () => {
+    const b = await page.$(BTN_EDITAR)
+    if (b) await b.click()
+    await page.waitForTimeout(400)
+    return !!b && !(await page.$eval('#consent_GDPR_SCHOOL', n => n.matches(':disabled')))
+  }
+  const continuar = async () => {
+    const antes = llamadas('submitGdprConsents').length
+    await page.locator('.kis-card button.btn-primary-kis').last().click()
+    await page.waitForTimeout(LATENCY + 900)
+    const n = llamadas('submitGdprConsents')
+    return n.length > antes ? (n[n.length - 1].payload.consents || []) : null
+  }
+  const usosDe = (filas, sujeto) => USOS.map(u => {
+    const f = (filas || []).find(x => x.consent_type_code === 'IMAGE_RIGHTS' && x.consent_use === u && x.subject_person_id === sujeto)
+    return f ? (f.consented ? 'si' : 'no') : '-'
+  })
+  const general = (filas, tipo) => {
+    const f = (filas || []).find(x => x.consent_type_code === tipo)
+    return f ? (f.consented ? 'si' : 'no') : '-'
+  }
+
+  try {
+    // ── A · lo contestado vuelve tal cual y continuar no lo cambia ───────────────────
+    scenario.pasosPorHijo = { 'enr-e2e-1': HECHO }
+    scenario.permisosYaDados = 'por_uso'
+    if (!c.afirmar('ANCLA · con el paso ya dado se vuelve al paso 9', await llegar('pa', true),
+      `índice ${await dondeEstoy(page)}`)) return c
+    const pantalla = await page.evaluate(sondaPantalla)
+    c.evidencia.elementos = pantalla.pasos + pantalla.campos + pantalla.tarjetas
+    const DADO = 'si,si,no,no'
+    const vistoA = (await deImagen(HIJO)).join()
+    c.afirmar('(1) los permisos de imagen salen como se contestaron, cada uso con lo suyo',
+      vistoA === DADO && !(await aviso()), `se ven [${vistoA}] y se habían contestado [${DADO}]; aviso=${await aviso()}`)
+    if (!c.afirmar('ANCLA · se puede editar', await editar(), 'no se pudo abrir el paso')) return c
+    const a = await continuar()
+    c.afirmar('(2) y continuar NO retira ninguno', !!a && usosDe(a, HIJO).join() === DADO && general(a, 'PLATFORM_GROUPS') === 'si',
+      `se mandó [${usosDe(a, HIJO)}]: el registro legal diría que el tutor retiró un permiso que dio`)
+
+    // ── B · un KMS anterior manda los usos juntos: no se sabe cuál es cuál ───────────
+    scenario.permisosYaDados = 'juntos'
+    if (!c.afirmar('ANCLA · de nuevo en el paso 9 (usos juntos)', await llegar('pb', true), `índice ${await dondeEstoy(page)}`)) return c
+    const vistoB = (await deImagen(HIJO)).join()
+    c.afirmar('(3) sin saber lo de cada uso se dice y la casilla no se pinta como un «no»',
+      vistoB === '-,-,-,-' && await aviso() && (await casilla('consent_PLATFORM_GROUPS')) === 'si',
+      `imagen=[${vistoB}] aviso=${await aviso()} general=${await casilla('consent_PLATFORM_GROUPS')}`)
+    await editar()
+    await page.click(`#img_${HIJO}_IMAGE_RIGHTS_NEWSLETTER`, { timeout: 5000 })
+    const b = await continuar()
+    c.afirmar('(4) y solo se registra la que el tutor toca', !!b && usosDe(b, HIJO).join() === '-,si,-,-' && general(b, 'PLATFORM_GROUPS') === 'si',
+      `se mandó [${usosDe(b, HIJO)}]`)
+
+    // ── C · consta el paso dado y no llegó ninguna respuesta ─────────────────────────
+    scenario.permisosYaDados = null
+    if (!c.afirmar('ANCLA · de nuevo en el paso 9 (sin respuestas)', await llegar('pc', true), `índice ${await dondeEstoy(page)}`)) return c
+    c.afirmar('(5) lo dice', await aviso() && (await casilla('consent_GDPR_SCHOOL')) === '-', `aviso=${await aviso()}`)
+    const abierto = await editar()
+    const nada = await continuar()
+    c.afirmar('(6) y sin tocar nada se puede seguir sin escribir encima', abierto && nada === null && (await dondeEstoy(page)) === 9,
+      `abierto=${abierto} registrados=${nada && nada.length} paso=${await dondeEstoy(page)}`)
+
+    // ── D · la primera vez, todo como siempre ────────────────────────────────────────
+    scenario.pasosPorHijo = null
+    if (!c.afirmar('ANCLA · primera vez en el paso 9', await llegar('pd', false), `índice ${await dondeEstoy(page)}`)) return c
+    const avisoD = await aviso()
+    const sinAceptar = await continuar()
+    await page.click('#consent_GDPR_SCHOOL')
+    const d = await continuar()
+    c.afirmar('(7) la primera vez no hay aviso, el tratamiento de datos es obligatorio y se registran todas',
+      !avisoD && sinAceptar === null && !!d && d.length === 11 && usosDe(d, HIJO).join() === 'no,no,no,no',
+      `aviso=${avisoD} sinAceptar=${sinAceptar && sinAceptar.length} registradas=${d && d.length}`)
+  } finally {
+    scenario.permisosYaDados = null
+    scenario.pasosPorHijo = null
+    scenario.sesionFirmaActivaHijo = null
+    scenario.aterrizarEnGdpr = false
+  }
+  return c
+}
+
+/**
  * ⭐ CLI 467 · LOS DOS HERMANOS FIRMAN (Diego, 2026-11-15: «esto hay que resolverlo») — con dos
  * hijos admitidos, el SEGUNDO se quedaba sin poder firmar.
  *
@@ -13545,6 +13658,8 @@ const CAMINOS = [
     minLlamadas: 1, minElementos: 5 },
   // Un reparto distinto por hijo se enseña y se guarda por hijo; el que no se pudo leer se dice.
   { nombre: 'reparto-por-hijo-no-se-pisa', fn: caminoRepartoPorHijoNoSePisa, minLlamadas: 1, minElementos: 5 },
+  // Volver al paso 9 no retira los permisos ya dados; los que no se conocen se dicen y no se mandan.
+  { nombre: 'permisos-ya-dados-no-se-retiran', fn: caminoPermisosYaDados, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-sin-nada-que-elegir', fn: caminoPaso8SinNadaQueElegir, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-presupuesto-no-calculable', fn: caminoPaso8PresupuestoNoCalculable,
     minLlamadas: 2, minElementos: 5 },

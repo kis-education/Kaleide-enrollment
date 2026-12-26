@@ -489,6 +489,7 @@
   "signing.gdpr.subtitle": "Marca los consentimientos que autorizas. El primero (RGPD) es obligatorio para continuar.",
   "signing.gdpr.submit": "Confirmar y continuar",
   "signing.gdpr.must_accept_blocking": "Debes aceptar el tratamiento de datos (RGPD) para continuar.",
+  "signing.gdpr.unknown": "Ya habías contestado a estos permisos, pero no hemos podido cargar todas tus respuestas. Las casillas con una raya se quedan como las dejaste si no las tocas; si marcas o desmarcas alguna, cuenta lo nuevo.",
   "signing.gdpr.image_rights_heading": "Derechos de imagen",
   "signing.gdpr.image_rights_subtitle": "Como tutor/a, autoriza (o no) el uso de la imagen de cada alumno/a y de la suya propia. Marca solo lo que autorices.",
   "signing.gdpr.subject_self": "Tú (tus propios derechos de imagen)",

@@ -6,6 +6,7 @@ import StepShell from '../../components/StepShell';
 import { SIGNING_CONSENTS, SIGNING_CONSENT_TEXT_VERSION } from '../../signingConsentTexts';
 import { signingIdentity_, isStepUpRequiredError, lang_ } from './signingCommon';
 import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
+import { claveDeCasilla, sinConocer, seManda } from '../../lib/consentimientosGuardados';
 import * as log from '../../logger';
 
 /**
@@ -94,6 +95,21 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
   const imgState = (form && form.img) || {};
   const [err, setErr] = useState('');
 
+  // Si este hijo ya tiene su paso dado, y si consta alguna respuesta de este tutor para cualquiera.
+  const pasosDelHijo = (sesionActivaHijo && sesionActivaHijo.pasos) || (signerCtx && signerCtx.steps) || {};
+  const yaContestado = !!locked || pasosDelHijo.gdpr_completed === true;
+  const sin = sinConocer({
+    constaRespuesta: yaContestado || porAlumno.some(a => a && a.pasos && a.pasos.gdpr_completed === true),
+    form: signingForms.gdpr,
+    codigosDeImagen: imageConsents.map(c => c.code),
+  });
+  const tocados = (signingForms.gdpr && signingForms.gdpr.tocados) || {};
+  const manda = (c, sujeto) => seManda({
+    desconocido: c.consent_use ? sin.img : sin.gen, tocados, clave: claveDeCasilla(c.id, c.consent_use && sujeto),
+  });
+  // Ni sí ni no: la casilla de una respuesta que consta y no se conoce sale a medias, no vacía.
+  const aMedias = (c, sujeto) => (el) => { if (el) el.indeterminate = !manda(c, sujeto); };
+
   useEffect(() => {
     const countTrue = (o) => Object.values(o || {}).filter(Boolean).length;
     log.info('[DBG gdpr] mount', {
@@ -107,12 +123,14 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
   }, []);
 
   // Toggles → contexto (el valor del usuario manda toda la sesión).
-  const writeForm = (gen, img) => updateSigningForm('gdpr', { gen, img, v: SIGNING_CONSENT_TEXT_VERSION });
-  const toggleGen = (code) => writeForm({ ...genState, [code]: !genState[code] }, imgState);
+  const writeForm = (gen, img, clave) => updateSigningForm('gdpr', f => ({
+    ...(f || {}), gen, img, v: SIGNING_CONSENT_TEXT_VERSION, tocados: { ...((f && f.tocados) || {}), [clave]: true },
+  }));
+  const toggleGen = (code) => writeForm({ ...genState, [code]: !genState[code] }, imgState, claveDeCasilla(code));
   const toggleImg = (subjectId, code) => writeForm(genState, {
     ...imgState,
     [subjectId]: { ...(imgState[subjectId] || {}), [code]: !(imgState[subjectId] && imgState[subjectId][code]) },
-  });
+  }, claveDeCasilla(code, subjectId));
 
   // Avance OPTIMISTA uniforme con los pasos 1-7: (1) gate de validación LOCAL
   // (consentimiento bloqueante); (2) payload VERBATIM construido ANTES de encolar;
@@ -120,7 +138,8 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
   const submit = () => {
     if (locked) { onAdvance({ sinEscribir: true }); return; } // solo lectura: avanza SIN guardar ⇒ no resuelve al hijo (★ CLI 467)
     const gdprSchool = generalConsents.find(c => c.blocking);
-    if (gdprSchool && genState[gdprSchool.id] !== true) {
+    // Si este hijo ya lo tiene aceptado y no se ha podido cargar, no se le vuelve a exigir.
+    if (gdprSchool && genState[gdprSchool.id] !== true && !(yaContestado && !manda(gdprSchool))) {
       setErr(t('signing.gdpr.must_accept_blocking'));
       return;
     }
@@ -136,7 +155,7 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
     //  - imagen → una fila por (sujeto, uso). El KMS valida que el sujeto ∈
     //    {participantes del grupo} ∪ {firmante}.
     const consents = [];
-    generalConsents.forEach(c => consents.push({
+    generalConsents.filter(c => manda(c)).forEach(c => consents.push({
       consent_type_code:    c.code,
       consent_use:          c.consent_use || null,
       consented:            genState[c.id] === true,
@@ -145,7 +164,7 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
       subject_person_table: guardianPersonId ? 'enrPersons' : null,
       ...common,
     }));
-    imageSubjects.forEach(s => imageConsents.forEach(c => consents.push({
+    imageSubjects.forEach(s => imageConsents.filter(c => manda(c, s.id)).forEach(c => consents.push({
       consent_type_code:    c.code,
       consent_use:          c.consent_use || null,
       consented:            !!(imgState[s.id] && imgState[s.id][c.id]),
@@ -159,11 +178,13 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
       gen_true:   generalConsents.filter(c => genState[c.id] === true).length,
       img_true:   imageSubjects.reduce((n, s) => n + imageConsents.filter(c => !!(imgState[s.id] && imgState[s.id][c.id])).length, 0),
     });
+    if (!consents.length) { onAdvance(); return; } // nada nuevo que registrar: lo contestado sigue como estaba
     // Factory encolada. `res.blocked` (rechazo de consentimiento bloqueante
     // server-side) se convierte en rechazo de la promesa → misma vía de surfacing
     // (nube 'error' + Reintentar). El payload se construye ANTES de encolar
     // (cierra sobre las marcas actuales, re-ejecutable). KAL-4/KAL-7 intactos.
     const payload = { ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }), consents };
+    if (!sin.gen && !sin.img) updateSigningForm('gdpr', f => ({ ...(f || {}), completo: true }));
     enqueueSave(() => gasCall('submitGdprConsents', payload)
       .then(res => {
         if (res && res.blocked) {
@@ -196,12 +217,17 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
         onUnlock={onUnlock}
         error={err}
       >
+        {(sin.gen || sin.img) && (
+          <div className="alert alert-warning" role="alert" data-testid="gdpr-sin-conocer" style={{ fontSize: '0.86rem' }}>
+            {t('signing.gdpr.unknown')}
+          </div>
+        )}
         {/* Consentimientos GENERALES (per-guardian: GDPR + comms + plataforma) */}
         {generalConsents.map(c => (
           <div key={c.id} className="consent-block" style={{ borderBottom: '1px solid var(--bg)', paddingBottom: 12, marginBottom: 12 }}>
             <p style={{ fontSize: '0.86rem', color: 'var(--text)', marginBottom: 8 }}>{c.text[lang]}</p>
             <div className="form-check">
-              <input type="checkbox" className="form-check-input" id={'consent_' + c.id}
+              <input type="checkbox" className="form-check-input" id={'consent_' + c.id} ref={aMedias(c)}
                 checked={!!genState[c.id]} onChange={() => toggleGen(c.id)} />
               <label className="form-check-label fw-semibold" htmlFor={'consent_' + c.id} style={{ fontSize: '0.85rem' }}>
                 {c.label[lang]}{c.blocking && <span style={{ color: '#c0392b' }}> *</span>}
@@ -224,7 +250,7 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
                 </div>
                 {imageConsents.map(c => (
                   <div key={s.id + '_' + c.id} className="form-check" style={{ marginBottom: 6 }}>
-                    <input type="checkbox" className="form-check-input" id={'img_' + s.id + '_' + c.id}
+                    <input type="checkbox" className="form-check-input" id={'img_' + s.id + '_' + c.id} ref={aMedias(c, s.id)}
                       checked={!!(imgState[s.id] && imgState[s.id][c.id])} onChange={() => toggleImg(s.id, c.id)} />
                     <label className="form-check-label" htmlFor={'img_' + s.id + '_' + c.id} style={{ fontSize: '0.84rem' }}>
                       {c.label[lang]}

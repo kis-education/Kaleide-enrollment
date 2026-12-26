@@ -489,6 +489,7 @@
   "signing.gdpr.subtitle": "Tick the consents you authorise. The first (GDPR) is required to continue.",
   "signing.gdpr.submit": "Confirm and continue",
   "signing.gdpr.must_accept_blocking": "You must accept personal data processing (GDPR) to continue.",
+  "signing.gdpr.unknown": "You had already answered these consents, but we could not load all your answers. Boxes showing a dash stay as you left them unless you change them; if you tick or untick one, your new answer counts.",
   "signing.gdpr.image_rights_heading": "Image rights",
   "signing.gdpr.image_rights_subtitle": "As a guardian, authorise (or not) the use of each student's image and of your own. Tick only what you authorise.",
   "signing.gdpr.subject_self": "You (your own image rights)",

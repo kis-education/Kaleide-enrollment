@@ -4,6 +4,7 @@ import { preparePersonsForUI } from '../pages/steps/personShape';
 import { formaDeDocumentosDelPaso_ } from '../pages/steps/documentShape';  // 0º.tricies.quindecies: el baseline de documentos con la MISMA forma que produce el paso 6
 import i18n from '../i18n';                                   // DL-C-B (g): locale UI para sembrar el catálogo de preguntas del hydrate
 import { purgeQuestionsCache, primeLookups, primeQuestions, getDocumentBytes, purgeDocumentBytesCache, alConfirmarEscritura, estadoDelGuardado, refrescarVentana } from '../api';  // 18.bis.84: preguntar cómo acabaron los guardados que el KMS dejó apuntados; WIZARD-PERF-CACHE-SKELETON: purgar cache de preguntas al limpiar sesión; DL-B: sembrar lookups del hydrate consolidado; DL-C-B: sembrar questions del hydrate; STEP10-VIEWER: bytes del paquete contractual → cache de object URLs del contexto
+import { delServidor } from '../lib/consentimientosGuardados';
 import { laSaludNoCargo } from '../lib/cargaDegradada';       // `2026-09-16-la-salud-no-se-recupera`: el aviso de salud solo salta si cayó una tabla de SALUD/NEAE (o el lote entero)
 import { seReintentaTrasFallo, codigoDelDescarte } from '../lib/rechazos';       // 18.bis.85: el ÚNICO sitio que decide si un rechazo se vuelve a intentar (lo consulta también el aviso) · 18.bis.84: y el que traduce lo que el trabajo apuntado descartó
 import { hermanosConSituacion } from '../lib/hermanos';                           // ★ CLI 403: los hijos admitidos con su estado por hijo
@@ -907,7 +908,7 @@ export function WizardProvider({ children }) {
   // KAL-7: NADA de esto se persiste en sessionStorage (cero secretos/PII fuera de
   // memoria); un F5 re-siembra desde servidor, que ya tiene lo guardado.
   //   { billing: {payers, perChild, childSplits, baseline?},
-  //     gdpr:    {gen, img, v},
+  //     gdpr:    {gen, img, v, delServidor?, completo?, tocados?} — lib/consentimientosGuardados.js
   //     review:  {accepted} }
   const [signingForms, setSigningFormsRaw] = useState({});
   const updateSigningForm = useCallback((key, valueOrFn) => {
@@ -1758,7 +1759,7 @@ export function WizardProvider({ children }) {
     // esta sesión (sus ediciones mandan — regla REBUILD-8-11). Step9 valida v contra
     // SIGNING_CONSENT_TEXT_VERSION (texto legal nuevo → re-consentir, intencional).
     if (data.gdpr_consents && data.gdpr_consents.v) {
-      setSigningFormsRaw(prev => (prev && prev.gdpr) ? prev : { ...(prev || {}), gdpr: data.gdpr_consents });
+      setSigningFormsRaw(prev => (prev && prev.gdpr) ? prev : { ...(prev || {}), gdpr: delServidor(data.gdpr_consents) });
     }
     // Lock por hito durable (Diego 2026-06-12): si el server reporta REVIEW_CONFIRMED,
     // sincroniza el flag local (y su copia en sessionStorage) — el candado no depende
