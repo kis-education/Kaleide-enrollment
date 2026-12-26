@@ -11,6 +11,7 @@ import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { formaDeDocumentosDelPaso_ } from './documentShape';  // 0º.tricies.quindecies: forma canónica de un documento (un solo sitio)
+import { porQueNoSeSube } from '../../lib/archivoQueSeSube';  // por qué un archivo no se puede subir (un solo sitio)
 import { comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 · DL-R19: un solo sitio decide si se recomprime
 
 // WIZARD-DOCS (2026-06-13): adjuntador GENÉRICO opcional.
@@ -52,6 +53,7 @@ const TEXTO_DE_SUBIDA_FALLIDA = {
   DOCUMENTO_NO_REGISTRADO: 'doc.upload_failed.not_registered',
   DOCUMENTO_SIN_VINCULAR:  'doc.upload_failed.not_linked',
   DOCUMENTO_SIN_DUENO:     'doc.upload_failed.no_owner',
+  DOCUMENTO_SIN_CONTENIDO: 'doc.upload_failed.no_content',
 };
 
 function fileToBase64(file) {
@@ -96,7 +98,7 @@ const nuevaMarcaDeSubida = () => {
  * Una fila del adjuntador genérico: descripción (texto libre) + archivo.
  * Sube vía gasCall('uploadDocument', { description, … }) al seleccionar el archivo.
  */
-function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId, resumeToken, identidad, onUploaded, onDescriptionChange, onDuenoChange, onTipoChange, onRemove, onStepUpVerified, onActivity, onUploadStart, onUploadEnd }) {
+function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId, resumeToken, identidad, onUploaded, onDescriptionChange, onDuenoChange, onTipoChange, onRemove, onStepUpVerified, onActivity, onUploadStart, onUploadEnd, sigueSubiendo }) {
   const { t } = useTranslation();
   // `0º.tricies.quinquies` — una fila que YA venía subiendo cuando este panel se montó
   // (la familia salió del paso y ha vuelto) arranca en «subiendo…», no en blanco.
@@ -117,8 +119,18 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
     if (row.file_id && row.file_id !== fileId) {
       setFileId(row.file_id);
       setStatus('success');
+      setErr('');
     }
   }, [row.file_id]); // eslint-disable-line
+
+  // Y si acabó MAL mientras el paso estaba desmontado, nadie lo contaba: la fila decía «subiendo…»
+  // para siempre. Ya no está en el contexto y no trae `file_id` ⇒ no consta que se guardara.
+  useEffect(() => {
+    if (row.en_vuelo && !row.file_id && !sigueSubiendo) {
+      setStatus('error');
+      setErr(t('doc.upload_failed.not_confirmed'));
+    }
+  }, [sigueSubiendo]); // eslint-disable-line
 
   // 18.bis.35 — SOLO SE PREGUNTA A PARTIR DEL SEGUNDO TIPO, y no es una decisión de estilo:
   // el catálogo del centro es quien manda (DL-R16). Con NINGUNO marcado «lo aporta la familia»
@@ -264,7 +276,12 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
       // casos: si no consta en ninguna parte, volver a subirlo; si consta pero no quedó
       // enganchado al alumno, reintentar duplicaría, así que se pide avisar al colegio. El
       // resto de fallos se comporta byte-idéntico (mensaje del servidor tal cual).
-      setErr(TEXTO_DE_SUBIDA_FALLIDA[e?.code] ? t(TEXTO_DE_SUBIDA_FALLIDA[e.code]) : e.message);
+      // Sin contenido, la ficha quedó escrita con ESTA marca: repetirla devolvería esa ficha vacía
+      // como si fuera el archivo ⇒ marca nueva. Si lo que se perdió es la RESPUESTA (transporte),
+      // la marca se conserva: volver a elegir el mismo archivo no lo duplica.
+      if (e?.code === 'DOCUMENTO_SIN_CONTENIDO') marcaDeEsteArchivo.current = '';
+      const clave = TEXTO_DE_SUBIDA_FALLIDA[e?.code] || (e?.transporte ? 'doc.upload_failed.no_answer' : '');
+      setErr(clave ? t(clave) : e.message);
     } finally {
       if (onUploadEnd) onUploadEnd(marca);
     }
@@ -272,9 +289,13 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
 
   const ultimoArchivo = useRef('');
 
-  const handleFile = (file) => {
+  // ⛔ SE JUZGA ANTES DE TOCAR LA MARCA, y lo que no se puede subir SE PINTA (el aviso no depende de
+  // `status`): hasta el 2026-12-26 «es demasiado grande» y «elige antes el tipo» se calculaban y no
+  // se veían nunca, así que la familia elegía su archivo y no pasaba nada.
+  const handleFile = (file, cuantos = 1) => {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { setErr(t('error.file_too_large')); return; }
+    const porQueNo = porQueNoSeSube(file, { cuantos, faltaElTipo: eligeTipo && !row.rec_type_code });
+    if (porQueNo) { setErr(t(porQueNo)); return; }
     // ⛔ OTRO archivo ⇒ MARCA NUEVA. Reutilizarla haría que el servidor devolviera el fichero
     // anterior y la familia creería haber subido el nuevo. El reintento del MISMO archivo
     // (incluido el de después del código de un solo uso) NO pasa por aquí, así que conserva
@@ -284,18 +305,13 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
       ultimoArchivo.current = huella;
       marcaDeEsteArchivo.current = '';
     }
-    // 18.bis.35 — SE PREGUNTA DONDE LA FAMILIA PUEDE CONTESTAR. Cuando hay dos o más tipos,
-    // el KMS RECHAZA la subida que no dice cuál (`REC_TYPE_REQUIRED`), así que dispararla sin
-    // respuesta es mandar megabytes a un rechazo seguro y devolverle un mensaje lleno de
-    // códigos internos. El servidor sigue siendo el suelo; esto solo evita el viaje inútil.
-    // Mismo criterio (y misma función) que el tope de tamaño de la línea de arriba.
-    if (eligeTipo && !row.rec_type_code) { setErr(t('doc.type_required')); return; }
     doUpload(file);
   };
 
   const handleView = async () => {
     if (!fileId || viewing) return;
     setViewing(true);
+    setErr('');
     try {
       await openDocument({ file_id: fileId, resume_token: resumeToken, ...identidadDelEnlace(identidad) }); // ②24
     } catch (e) {
@@ -305,7 +321,7 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
         return;
       }
       log.error('Step6: getDocument failed', { message: e.message });
-      setErr(e.message);
+      setErr(t('doc.view_failed'));
     } finally {
       setViewing(false);
     }
@@ -355,7 +371,7 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
             id={`tipo_${row.id}`}
             className="form-select mb-1 doc-type"
             value={row.rec_type_code || ''}
-            onChange={e => onTipoChange(row.id, e.target.value)}
+            onChange={e => { setErr(''); onTipoChange(row.id, e.target.value); }}
           >
             <option value="">{t('doc.type_unset')}</option>
             {tipos.map(tp => (
@@ -401,11 +417,12 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
         </>
       )}
 
-      {status !== 'success' && (
+      {/* Mientras sube no se ofrece otra vez: un segundo archivo pisaría al que va en camino. */}
+      {status !== 'success' && status !== 'uploading' && (
         <div
           className="upload-zone"
           onDragOver={e => e.preventDefault()}
-          onDrop={e => { e.preventDefault(); onActivity && onActivity(); handleFile(e.dataTransfer.files[0]); }}
+          onDrop={e => { e.preventDefault(); onActivity && onActivity(); handleFile(e.dataTransfer.files[0], e.dataTransfer.files.length); }}
           onClick={() => { onActivity && onActivity(); document.getElementById(inputId).click(); }}
         >
           <i className="bi bi-cloud-arrow-up" style={{ fontSize: '1.5rem', color: 'var(--teal)' }} />
@@ -417,7 +434,9 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
             type="file"
             accept=".pdf,.jpg,.jpeg,.png"
             style={{ display: 'none' }}
-            onChange={e => handleFile(e.target.files[0])}
+            // Se vacía SIEMPRE: el navegador no avisa si se vuelve a elegir el mismo archivo, y eso
+            // es justo lo que se le pide a la familia («elige el tipo», «vuelve a subirlo»).
+            onChange={e => { const f = e.target.files[0]; e.target.value = ''; handleFile(f); }}
           />
         </div>
       )}
@@ -468,8 +487,8 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
           )}
         </div>
       )}
-      {status === 'error' && (
-        <div className="upload-status error">
+      {err && status !== 'uploading' && (
+        <div className="upload-status error" role="alert">
           <i className="bi bi-exclamation-circle me-1" />{err}
         </div>
       )}
@@ -698,6 +717,13 @@ export default function Step6Documents({ onNext, onBack, locked, onUnlock, saveP
     registrarDocumentoSubido(doc);
   };
 
+  // La fila GUARDA su marca en el mismo gesto en que el contexto apunta la subida. Sin ella, el
+  // efecto que recupera las subidas en vuelo no la reconocía y pintaba OTRA fila del mismo archivo.
+  const empezarSubida = (rowId, info) => {
+    setRows(prev => prev.map(r => r.id === rowId ? { ...r, upload_token: info.token } : r));
+    iniciarSubida(info);
+  };
+
   const handleAddRow = () => {
     setRows(prev => [...prev, { id: newRowId(), description: '', dueno: '', rec_type_code: '', file_id: '', file_name: '' }]);
   };
@@ -811,8 +837,9 @@ export default function Step6Documents({ onNext, onBack, locked, onUnlock, saveP
             onRemove={handleRemoveRow}
             onStepUpVerified={markStepUpFresh}
             onActivity={touchActivity}
-            onUploadStart={iniciarSubida}
+            onUploadStart={(info) => empezarSubida(row.id, info)}
             onUploadEnd={terminarSubida}
+            sigueSubiendo={(subidasEnVuelo || []).some(u => u.token === row.upload_token)}
           />
         ))}
 

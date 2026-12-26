@@ -94,7 +94,8 @@
  *   E2E_LATENCY=800  E2E_FEEDBACK_MS=200      # latencia simulada / presupuesto
  */
 import { createServer } from 'node:http'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -7460,6 +7461,121 @@ async function caminoNacimientoImposible(page, base) {
 }
 
 /**
+ * CAMINO · «si un archivo no se puede subir, se dice» (paso 6).
+ *
+ * Hasta el 2026-12-26 «es demasiado grande» y «elige antes el tipo» se calculaban y no se pintaban
+ * nunca, y la casilla no se vaciaba: elegir otra vez el MISMO archivo —lo que se le pedía a la
+ * familia— no hacía nada. ⚠️ `setInputFiles` SIEMPRE dispara el evento, así que ese segundo defecto no
+ * se reproduce con él: se mide que la casilla queda VACÍA, que es lo que hace que el navegador avise.
+ */
+async function caminoArchivoQueNoSeSube(page, base) {
+  const c = new Camino('archivo-que-no-se-sube-se-dice')
+  scenario.stage = 'hasta_preguntas'
+  if (!await entrarPorElEnlace(c, page, base)) return c
+  if (!await irADocumentos(c, page, '')) return c
+  const TEXTOS = ['es', 'en'].map(l => JSON.parse(readFileSync(join(HERE, `../public/locales/${l}/translation.json`), 'utf8')))
+  const dice = (texto, clave) => TEXTOS.some(t => t[clave] && String(texto || '').includes(t[clave]))
+  const PDF = { name: 'informe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% e2e\n') }
+  const fila = () => page.locator('.doc-attachment').last()
+  const aviso = async () => (await fila().locator('.upload-status.error').allInnerTexts()).join(' ')
+  const elegir = (f) => fila().locator('input[type="file"]').setInputFiles(f)
+  const subidas = () => llamadas('uploadDocument').length
+  const abrirFila = async () => { await page.locator('.add-btn').last().click(); await page.waitForTimeout(250) }
+  const ponerTipo = () => fila().locator('.doc-type').selectOption('MEDICAL_RECORD')
+
+  await abrirFila()
+  c.evidencia.elementos = await page.locator('.doc-attachment').count()
+  if (!c.afirmar('ANCLA · la fila pide el tipo y ofrece la casilla de archivo',
+    (await fila().locator('.doc-type').count()) === 1 && (await fila().locator('input[type="file"]').count()) === 1,
+    'sin las dos cosas lo de abajo mediría el aire')) return c
+
+  const antes = subidas()
+  await elegir(PDF)
+  await page.waitForTimeout(400)
+  c.afirmar('(1) sin elegir el tipo, la pantalla lo DICE', dice(await aviso(), 'doc.type_required'), `el aviso dice «${await aviso()}»`)
+  c.afirmar('(2) y la casilla queda vacía: volver a elegir el MISMO archivo cuenta',
+    (await fila().locator('input[type="file"]').inputValue()) === '', 'la casilla recuerda el archivo: el navegador no avisaría')
+  await ponerTipo()
+  await page.waitForTimeout(150)
+  c.afirmar('(3) al elegir el tipo, el aviso se va', (await aviso()) === '', `sigue diciendo «${await aviso()}»`)
+
+  const RECHAZOS = [
+    ['demasiado grande', { ...PDF, buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 32) }, 'error.file_too_large'],
+    ['de otro tipo', { name: 'nota.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('x') }, 'error.file_type'],
+    ['vacío', { ...PDF, buffer: Buffer.alloc(0) }, 'error.file_empty'],
+  ]
+  for (const [que, f, clave] of RECHAZOS) {
+    await elegir(f)
+    await page.waitForTimeout(400)
+    c.afirmar(`(4) un archivo ${que} se rechaza diciéndolo`, dice(await aviso(), clave), `el aviso dice «${await aviso()}»`)
+  }
+  await fila().locator('.upload-zone').evaluate((zona) => {
+    const dt = new DataTransfer()
+    for (const n of ['a.pdf', 'b.pdf']) dt.items.add(new File(['%PDF'], n, { type: 'application/pdf' }))
+    zona.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
+  })
+  await page.waitForTimeout(400)
+  c.afirmar('(5) dos archivos arrastrados a la vez no pierden uno en silencio', dice(await aviso(), 'error.file_one_at_a_time'), `el aviso dice «${await aviso()}»`)
+  c.afirmar('(6) y nada de eso ha salido hacia el servidor', subidas() === antes, `salieron ${subidas() - antes} subida(s)`)
+
+  // La respuesta se pierde por el camino: se dice, y volver a elegirlo manda LA MISMA marca.
+  c.esperarErrorConsola(/uploadDocument|getDocument|Failed to load resource|network\/fetch/, 'se corta la subida y la descarga a propósito')
+  // Un archivo de DISCO: el que se da como `buffer` nace con otra fecha cada vez y contaría como otro.
+  const enDisco = join(mkdtempSync(join(tmpdir(), 'wiz-')), 'informe.pdf')
+  writeFileSync(enDisco, PDF.buffer)
+  const marcas = []
+  let cortar = 'uploadDocument'
+  const filas = () => page.locator('.doc-attachment').count()
+  const filasAntes = await filas()
+  const corte = async (route) => {
+    let b = {}
+    try { b = JSON.parse(route.request().postData() || '{}') } catch { /* no es nuestra */ }
+    if (b.action === 'uploadDocument') marcas.push(b.upload_idempotency_token)
+    if (cortar && b.action === cortar) return route.abort('connectionreset')
+    return route.fallback()
+  }
+  await page.route('**/__gas*', corte)
+  try {
+    await elegir(enDisco)
+    await fila().locator('.upload-status.error').waitFor({ timeout: LATENCY + 8000 }).catch(() => {})
+    c.afirmar('(7) si se corta la conexión, no se enseña un error técnico', dice(await aviso(), 'doc.upload_failed.no_answer'), `el aviso dice «${await aviso()}»`)
+    cortar = ''
+    await elegir(enDisco)
+    await fila().locator('.upload-status.success').waitFor({ timeout: LATENCY + 8000 }).catch(() => {})
+    c.afirmar('(8) elegirlo otra vez lo sube, con la misma marca (no se duplica) y sin aviso viejo',
+      (await fila().locator('.upload-status.success').count()) === 1 && (await aviso()) === '' &&
+      marcas.length >= 2 && !!marcas[0] && marcas.every(m => m === marcas[0]),
+      `aviso «${await aviso()}», marcas ${JSON.stringify(marcas)}`)
+    c.afirmar('(8.bis) un archivo es UNA fila: subirlo no pinta otra repetida', (await filas()) === filasAntes,
+      `había ${filasAntes} fila(s) y hay ${await filas()}`)
+    cortar = 'getDocument'
+    await fila().locator('.upload-status.success button').click()
+    await fila().locator('.upload-status.error').waitFor({ timeout: LATENCY + 8000 }).catch(() => {})
+    c.afirmar('(9) si «Ver archivo» falla, se dice', dice(await aviso(), 'doc.view_failed'), `el aviso dice «${await aviso()}»`)
+  } finally { await page.unroute('**/__gas*', corte) }
+
+  // Una subida que FALLA con el paso desmontado no se queda diciendo «subiendo…» para siempre.
+  scenario.subidaNoRegistrada = true
+  scenario.subidaDemoraMs = 3000
+  try {
+    await abrirFila()
+    await ponerTipo()
+    await elegir({ ...PDF, name: 'se-pierde.pdf' })
+    await page.waitForTimeout(500)
+    c.afirmar('(10) mientras sube no se ofrece subir otro encima',
+      (await fila().locator('.spinner-border').count()) === 1 && (await fila().locator('.upload-zone').count()) === 0, 'la zona de subida sigue ahí')
+    if (!await continuar(c, page, 6, 'al paso 7 con la subida en vuelo')) return c
+    if (!await irADocumentos(c, page, 'de vuelta')) return c
+    await page.waitForTimeout(LATENCY + 3500)
+    c.afirmar('(11) la que falló estando fuera del paso lo dice y se puede repetir',
+      dice(await aviso(), 'doc.upload_failed.not_confirmed') && (await fila().locator('.upload-zone').count()) === 1,
+      `la fila dice «${(await fila().innerText()).replace(/\s+/g, ' ').slice(0, 300)}»`)
+  } finally { scenario.subidaNoRegistrada = false; scenario.subidaDemoraMs = 0 }
+  c.evidencia.llamadas = subidas()
+  return c
+}
+
+/**
  * CAMINO · «las opciones de sexo salen del catálogo» (`0º.tricies.duodecies` · DL-E51).
  *
  * El catálogo Capa 2 del producto (`person-gender-values`) promete en su propio comentario
@@ -13179,6 +13295,7 @@ const CAMINOS = [
   // `①45` — el paso 2 recoge los idiomas que habla cada persona (opcional, varios).
   { nombre: 'idiomas-hablados', fn: caminoIdiomasHablados, minLlamadas: 1, minElementos: 11 },
   { nombre: 'nacimiento-imposible', fn: caminoNacimientoImposible, minLlamadas: 1, minElementos: 11 },
+  { nombre: 'archivo-que-no-se-sube-se-dice', fn: caminoArchivoQueNoSeSube, minLlamadas: 1, minElementos: 1 },
   { nombre: 'sexo-desde-el-catalogo', fn: caminoSexoDesdeElCatalogo, minLlamadas: 1, minElementos: 11 },
   // `①83` TRAMO A — el tipo de documento sale del catálogo (Row-ID), y lo LEGADO
   // (`passport`/`dni`/`nie`/`other`) no desaparece del desplegable híbrido.
