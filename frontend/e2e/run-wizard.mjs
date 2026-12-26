@@ -434,7 +434,7 @@ record.unmocked = (a) => { unmockedActions.add(String(a)) }
 // `codigoDemoraMs`/`codigoFalla`: la petición del código de un solo uso, LENTA y/o
 // RECHAZADA — las dos palancas de `codigo-sin-congelar`. La demora la aplica el servidor
 // de esta batería (abajo, en `startServer`), porque lo que se mide es CUÁNDO, no QUÉ.
-const scenario = { stage: 'hasta_preguntas', magicLinkMode: 'constant', saveStepFails: false, preguntasMode: 'ok', correccionMode: 'ok', respuestasMode: 'ok', respuestasRechazadas: false, trabajoResultado: null, partes: 'unica', formatoFechasPrograma: 'iso', piiGated: false, otpSuperado: false, documentos: null, subidaNoRegistrada: false, warmFalla: false, simulacionFalla: false, codigoDemoraMs: 0, codigoFalla: null, ventanaViva: false, ventanaMs: 0, refrescoDemoraMs: 0, subidaDemoraMs: 0, variosProgramas: false, subidaPideCodigoUnaVez: false, vinculoHermanosInvertido: false, dosSolicitantes: false, unSoloAlumno: false, hidratacionCorta: 0, hidratacionRechazada: null, simulacionCorta: 0, saveStepDemoraMs: 0, repartoDegradaEnLaHidratacion: false, escrituraCorta: 0, descarteTipo: null, saludEnVezDeRespuesta: null, statusEnRespuestaLegitima: false, estadoHttpEnVezDeRespuesta: null, saludDegradaEnLaHidratacion: false, conjuntoVacio: false, envioCodigoCorto: 0, pasosPorHijo: null, contextoPegadoAlPrimerHijo: false, paqueteContractual: false }
+const scenario = { stage: 'hasta_preguntas', magicLinkMode: 'constant', saveStepFails: false, preguntasMode: 'ok', correccionMode: 'ok', respuestasMode: 'ok', respuestasRechazadas: false, trabajoResultado: null, partes: 'unica', formatoFechasPrograma: 'iso', piiGated: false, otpSuperado: false, documentos: null, subidaNoRegistrada: false, warmFalla: false, simulacionFalla: false, codigoDemoraMs: 0, codigoFalla: null, ventanaViva: false, ventanaMs: 0, refrescoDemoraMs: 0, subidaDemoraMs: 0, variosProgramas: false, subidaPideCodigoUnaVez: false, vinculoHermanosInvertido: false, dosSolicitantes: false, unSoloAlumno: false, hidratacionCorta: 0, hidratacionRechazada: null, simulacionCorta: 0, saveStepDemoraMs: 0, repartoDegradaEnLaHidratacion: false, escrituraCorta: 0, descarteTipo: null, saludEnVezDeRespuesta: null, statusEnRespuestaLegitima: false, estadoHttpEnVezDeRespuesta: null, saludDegradaEnLaHidratacion: false, conjuntoVacio: false, envioCodigoCorto: 0, pasosPorHijo: null, contextoPegadoAlPrimerHijo: false, paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false, confirmReviewApuntada: false, lecturaFirmaFalla: false }
 const dispatch = createDispatcher(scenario, record)
 
 // ── LA COSTURA: reenvío al backend REAL, con el doble salto de GAS ────────────
@@ -13337,6 +13337,121 @@ async function caminoPermisosYaDados(page, base) {
 }
 
 /**
+ * LA LECTURA QUE NO LLEGA SE DICE (drenaje `:08` v2846).
+ *
+ * Confirmar el paso 10 daba la lectura por registrada antes de que el servidor la aceptara: si no
+ * llegaba, el paso 11 decía «te llegará un email» y el 10 quedaba cerrado, así que el sobre no salía
+ * nunca. Y un documento que no cargaba dejaba el paso 10 en «Cargando documentos…» para siempre.
+ */
+async function caminoLecturaQueNoLlega(page, base) {
+  const c = new Camino('la-lectura-que-no-llega-se-dice')
+  scenario.stage = 'firma'
+  scenario.paqueteContractual = true
+  scenario.sesionFirmaActivaHijo = 1
+  scenario.pasosPorHijo = { 'enr-e2e-1': { billing_confirmed: true, gdpr_completed: true, review_completed: false, signed: false } }
+  // Los rechazos se provocan a propósito; que queden registrados es lo correcto.
+  for (const re of [/gasCall getDocument: server returned ok=false/, /Step10Review: getDocument failed/,
+    /gasCall confirmReview: server returned ok=false/, /Step10Review: confirmReview failed/,
+    /gasCall initiateSigningSession: server returned ok=false/]) c.esperarErrorConsola(re, 'fallo provocado por este recorrido')
+
+  const hay = async (sel) => !!(await page.$(sel))
+  const texto = () => page.$eval('.kis-card', n => n.innerText).catch(() => '')
+  const AVISO = '[data-e2e="lectura-no-llego"]'
+  const DOC = '[data-e2e="documento-sin-cargar"]'
+  const FIRMA = '[data-e2e="estado-firma-sin-leer"]'
+  const guardadas = () => page.evaluate(() => {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const v = sessionStorage.getItem(sessionStorage.key(i)) || ''
+      if (v.includes('"reviewConfirmadosLocales"')) return Object.keys(JSON.parse(v).reviewConfirmadosLocales || {}).length
+    }
+    return 0
+  })
+  const llegar = async (marca) => {
+    await esperarSilencioDeRed(15000, 1200)
+    await page.goto(base + `/?e2e=${marca}#/`, { waitUntil: 'domcontentloaded' })
+    await page.evaluate(() => sessionStorage.clear())
+    await page.waitForTimeout(300)
+    if (!await entrarPorElEnlace(c, page, base)) return false
+    await page.waitForTimeout(LATENCY * 2 + 1600)
+    return (await dondeEstoy(page)) === 9
+  }
+  /** Acepta los documentos que haya y confirma la lectura. */
+  const confirmar = async () => {
+    const antes = llamadas('confirmReview').length
+    for (let i = 0; i < 8 && (await dondeEstoy(page)) === 9; i++) {
+      const b = await page.$(BTN_SIGUIENTE)
+      if (!b) break
+      await b.click().catch(() => {})
+      await page.waitForTimeout(400)
+    }
+    return llamadas('confirmReview').length > antes
+  }
+
+  try {
+    // ── A · un documento que no carga ────────────────────────────────────────────────
+    scenario.documentoFalla = 'carta'
+    if (!c.afirmar('ANCLA · se aterriza en el paso 10', await llegar('la'), `índice ${await dondeEstoy(page)}`)) return c
+    const pantalla = await page.evaluate(sondaPantalla)
+    c.evidencia.elementos = pantalla.pasos + pantalla.campos + pantalla.tarjetas
+    c.afirmar('(1) un documento que no se pudo traer lo dice', await hay(DOC),
+      `la pantalla dice «${(await texto()).slice(0, 160)}»: seguiría cargando para siempre`)
+    scenario.documentoFalla = null
+    const pedidos = llamadas('getDocument').length
+    await page.click(`${DOC} button`, { timeout: 3000 }).catch(() => {})
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(2) y se puede volver a pedir sin salir', llamadas('getDocument').length === pedidos + 1 && !(await hay(DOC)),
+      `peticiones ${llamadas('getDocument').length - pedidos}, sigue el aviso=${await hay(DOC)}`)
+
+    // ── B · la confirmación no llega ─────────────────────────────────────────────────
+    scenario.confirmReviewFalla = true
+    if (!c.afirmar('ANCLA · la lectura se manda', await confirmar(), 'no salió ningún confirmReview')) return c
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(3) si no llega, el paso 11 lo dice en vez de prometer un correo',
+      (await dondeEstoy(page)) === 10 && await hay(AVISO), `paso=${await dondeEstoy(page)} «${(await texto()).slice(0, 160)}»`)
+    c.afirmar('(4) y no se guarda como confirmada', (await guardadas()) === 0,
+      `quedan ${await guardadas()} marca(s): recargar dejaría el paso 10 cerrado`)
+    scenario.confirmReviewFalla = false
+    await page.click(`${AVISO} button`, { timeout: 3000 }).catch(() => {})
+    await page.waitForTimeout(700)
+    const abierto = (await dondeEstoy(page)) === 9 && !(await page.$(BTN_EDITAR))
+    const mandada = await confirmar()
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(5) se vuelve a la revisión, se confirma otra vez y entra',
+      abierto && mandada && (await dondeEstoy(page)) === 10 && !(await hay(AVISO)) && (await guardadas()) === 1,
+      `abierto=${abierto} mandada=${mandada} aviso=${await hay(AVISO)} guardadas=${await guardadas()}`)
+
+    // ── C · el estado de la firma no se puede leer ───────────────────────────────────
+    scenario.lecturaFirmaFalla = false
+    if (!c.afirmar('ANCLA · de nuevo en el paso 10', await llegar('lc'), `índice ${await dondeEstoy(page)}`)) return c
+    scenario.confirmReviewApuntada = true
+    scenario.lecturaFirmaFalla = true
+    if (!c.afirmar('ANCLA · la segunda lectura se manda', await confirmar(), 'no salió')) return c
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(6) un estado que no se pudo leer se dice en el idioma de quien mira',
+      await hay(FIRMA) && !/simulado/.test(await texto()), `«${(await texto()).slice(0, 160)}»`)
+    const lecturas = llamadas('initiateSigningSession')
+    c.afirmar('(7) y se pregunta con la identidad del enlace', !!lecturas[lecturas.length - 1].payload.n, 'la lectura del paso 11 iba sin `n`')
+    scenario.lecturaFirmaFalla = false
+    await page.click(`${FIRMA} button`, { timeout: 3000 }).catch(() => {})
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(8) y se puede volver a pedir', !(await hay(FIRMA)), 'el aviso sigue tras reintentar')
+
+    // ── D · el servidor la aceptó y después no pudo escribirla ───────────────────────
+    scenario.trabajoResultado = 'fallido'
+    for (let i = 0; i < 24 && !(await hay(AVISO)); i++) {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await page.waitForTimeout(1500)
+    }
+    c.afirmar('(9) si el trabajo falla después, también se dice', await hay(AVISO) && (await guardadas()) === 0,
+      `«${(await texto()).slice(0, 160)}» guardadas=${await guardadas()}`)
+  } finally {
+    Object.assign(scenario, { paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false,
+      confirmReviewApuntada: false, lecturaFirmaFalla: false, trabajoResultado: null, pasosPorHijo: null, sesionFirmaActivaHijo: null })
+  }
+  return c
+}
+
+/**
  * ⭐ CLI 467 · LOS DOS HERMANOS FIRMAN (Diego, 2026-11-15: «esto hay que resolverlo») — con dos
  * hijos admitidos, el SEGUNDO se quedaba sin poder firmar.
  *
@@ -13375,7 +13490,7 @@ async function caminoLosDosHermanosFirman(page, base) {
       ['frontend/src/pages/WizardPage.jsx',         /reviewConfirmedDelPaso/],
       ['frontend/src/pages/WizardPage.jsx',         /sinEscribir/],
       ['frontend/src/pages/steps/Step9Gdpr.jsx',    /hijoDeLaPantalla/],
-      ['frontend/src/pages/steps/Step10Review.jsx', /marcarLecturaConfirmada\(/],
+      ['frontend/src/pages/steps/Step10Review.jsx', /clave: claveDeLectura\(selectedEnrollmentId\),\s*poner: marcarLecturaConfirmada/],
       // ★ CLI 468 — el paquete de firma por hijo (lista, bytes y el memo del contexto)
       ['frontend/src/api.js',                       /selectedEnrollmentId/],
       ['frontend/src/pages/steps/Step10Review.jsx',  /paqueteDeEsteHijo/],
@@ -13660,6 +13775,8 @@ const CAMINOS = [
   { nombre: 'reparto-por-hijo-no-se-pisa', fn: caminoRepartoPorHijoNoSePisa, minLlamadas: 1, minElementos: 5 },
   // Volver al paso 9 no retira los permisos ya dados; los que no se conocen se dicen y no se mandan.
   { nombre: 'permisos-ya-dados-no-se-retiran', fn: caminoPermisosYaDados, minLlamadas: 1, minElementos: 5 },
+  // Una lectura que no llega no se da por registrada, y un documento que no carga se dice.
+  { nombre: 'la-lectura-que-no-llega-se-dice', fn: caminoLecturaQueNoLlega, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-sin-nada-que-elegir', fn: caminoPaso8SinNadaQueElegir, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-presupuesto-no-calculable', fn: caminoPaso8PresupuestoNoCalculable,
     minLlamadas: 2, minElementos: 5 },

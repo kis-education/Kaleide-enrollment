@@ -1503,7 +1503,9 @@ export function createDispatcher(scenario, record) {
       if (marca) FICHEROS_POR_MARCA.set(marca, fileId);
       return { ok: true, file_id: fileId };
     },
-    getDocument: () => ({ ok: true, base64: 'JVBERi0xLjQK', mimeType: 'application/pdf', filename: 'doc-e2e.pdf' }),
+    getDocument: (p) => (scenario.documentoFalla && String(p.file_id || '').includes(scenario.documentoFalla))
+      ? { ok: false, error: { code: 'DOC_UNAVAILABLE', message: 'documento no disponible (simulado)' } }
+      : ({ ok: true, base64: 'JVBERi0xLjQK', mimeType: 'application/pdf', filename: 'doc-e2e.pdf' }),
 
     // ── Verificación / step-up ───────────────────────────────────────────────
     // `codigoFalla` deja al servidor RECHAZAR la petición del código con un código de
@@ -1755,14 +1757,20 @@ export function createDispatcher(scenario, record) {
     saveBillingInfo:         () => ({ ok: true, saved: true }),
     applyPaymentModality:    () => ({ ok: true, applied: true }),
     submitGdprConsents:      () => ({ ok: true, saved: true }),
-    confirmReview:           () => ({ ok: true, confirmed: true }),
+    // `confirmReviewFalla`: el servidor NO acepta la lectura. `confirmReviewApuntada`: la acepta y deja
+    // el trabajo apuntado (`estadoDelGuardado` dirá cómo acabó).
+    confirmReview:           () => (scenario.confirmReviewFalla
+      ? { ok: false, error: { code: 'KMS_BAD_RESPONSE', message: 'la lectura no se pudo registrar (simulado)' } }
+      : { ok: true, confirmed: true, ...(scenario.confirmReviewApuntada ? { queued: true, job_id: `job-lectura-${++_ficheroSeq}` } : {}) }),
     // ★ CLI 467 — `scenario.paqueteContractual` sirve el paquete de verdad (la Carta y el
     // Contrato) para poder RECORRER el paso 10 desde el navegador. Sin la palanca devuelve la
     // lista vacía, byte a byte como siempre, y el paso 10 se queda en su espera activa.
     // ★ CLI 468 — EL PAQUETE ES DE UN HIJO. El simulacro lo sirve por el hijo elegido para que
     // el recorrido pueda afirmar que el SEGUNDO hermano revisa SU carta y SU contrato, no los de
     // su hermano. ⛔ Sin selección devuelve los ficheros de siempre, byte a byte.
-    initiateSigningSession:  (p) => (scenario.paqueteContractual
+    initiateSigningSession:  (p) => (scenario.lecturaFirmaFalla
+      ? { ok: false, error: { code: 'KMS_BAD_RESPONSE', message: 'estado de la firma ilegible (simulado)' } }
+      : scenario.paqueteContractual
       ? { ok: true, steps: {}, members: paqueteDelHijo_(p && p.selected_enrollment_id) }
       : { ok: true, members: [], steps: {} }),
   };

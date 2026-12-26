@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { gasCall, initiateSigningRead } from '../../api';
 import { useWizard } from '../../context/WizardContext';
@@ -6,8 +6,12 @@ import StepShell from '../../components/StepShell';
 import StepUpReverify from '../../components/StepUpReverify';
 import PdfViewer from '../../components/PdfViewer';
 import { signingIdentity_, isStepUpRequiredError } from './signingCommon';
+import { claveDeLectura, guardadoDeLectura } from '../../lib/lecturaConfirmada';
 import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
 import * as log from '../../logger';
+
+// Cuántas veces se ha confirmado cada lectura en esta pestaña: la última manda sobre la marca.
+const INTENTOS_DE_LECTURA = {};
 
 /**
  * Step 10 — S-REVIEW (paquete contractual + confirmación de lectura, doc a doc).
@@ -37,7 +41,7 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
     // STEP10-VIEWER: el cache de documentos vive en el CONTEXTO (object URLs + sha256
     // keyed por file_id) — navegar 10→11→10 NO refetchea.
     docCache, loadDocument, signingMembers, signingMembersDe, setSigningMembers,
-    signingForms, updateSigningForm, admissionState , marcarLecturaConfirmada, selectedEnrollmentId } = useWizard();
+    signingForms, updateSigningForm, admissionState , marcarLecturaConfirmada, selectedEnrollmentId, revokeStepUpFresh } = useWizard();
   // MAPEO CENTRAL (Diego 2026-06-12): el candado viene de getStepEditMode via props.
   // members sembrados del cache del contexto → re-entrada al Step 10 pinta al
   // instante; el efecto de abajo los refresca igualmente en background.
@@ -59,6 +63,8 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
   const [members, setMembers] = useState(paqueteDeEsteHijo); // null=loading/preparando
   const [loadErr, setLoadErr] = useState('');
   const [err, setErr] = useState('');
+  // Los documentos que no se han podido traer, para decirlo y dejar volver a pedirlos.
+  const [docsSinCargar, setDocsSinCargar] = useState({});
   // DL-E39: la revisión del paquete contractual carga documentos sensibles vía
   // getDocument (handler gateado). Si no hay step-up fresco — o el backend
   // devuelve STEPUP_REQUIRED — exigimos re-verificar antes de cargar/previsualizar.
@@ -132,11 +138,12 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
   // Cache-hit → CERO red (10→11→10 instantáneo). El visor usa SIEMPRE object URLs de
   // PDF (CSP frame-src blob:). NO se revoca nada al desmontar el step: la revocación
   // vive en WizardContext (clearSession / desmontaje del wizard).
+  const pedirDocumentoRef = useRef(null);
   useEffect(() => {
     if (!members || !members.length) return undefined;
     let alive = true;
-    members.forEach(m => {
-      if (!m.file_id || docCache[m.file_id]) return; // ya en cache → no refetch
+    pedirDocumentoRef.current = (m) => {
+      setDocsSinCargar(d => (d[m.file_id] ? { ...d, [m.file_id]: false } : d));
       const _t0 = Date.now();
       log.info('[DBG review] getDocument start', { file8: log.sid(m.file_id) });
       // IDENTITY-COMPLETION (#30): getDocument_ acepta resume_token + `n` (resuelve el
@@ -158,7 +165,12 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
           log.warn('[DBG review] getDocument FAIL', { file8: log.sid(m.file_id), ms: Date.now() - _t0, code: e && e.code, message: e && e.message });
           if (isStepUpRequiredError(e)) { if (alive) setNeedStepUp(true); return; }
           log.error('Step10Review: getDocument failed', { file_id: m.file_id, message: e.message });
+          if (alive) setDocsSinCargar(d => ({ ...d, [m.file_id]: true }));
         });
+    };
+    members.forEach(m => {
+      if (!m.file_id || docCache[m.file_id]) return; // ya en cache → no refetch
+      pedirDocumentoRef.current(m);
     });
     return () => { alive = false; };
   }, [members, signingToken, resumeToken, selectedEnrollmentId]); // eslint-disable-line
@@ -217,8 +229,14 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
     // (`WizardPage.reviewConfirmedDelPaso`), y ÉSE ya pregunta por hijo al lector único. Se cambia
     // igual para que el conjunto guardado no MIENTA sobre de qué hijo es cada marca —el día que
     // alguien lo lea por hijo, la mentira muerde—, pero no se le atribuye una red que no tiene.
-    marcarLecturaConfirmada(selectedEnrollmentId || null);
-    enqueueSave(() => gasCall('confirmReview', payload)
+    //
+    // Y la marca dice la verdad: va «enviando» hasta que el servidor la acepta. Si no llega, se retira
+    // —aquí o cuando el trabajo que la escribe falla después (`alFallar`)— y el paso 10 se reabre.
+    enqueueSave(guardadoDeLectura({
+      clave: claveDeLectura(selectedEnrollmentId),
+      poner: marcarLecturaConfirmada,
+      intentos: INTENTOS_DE_LECTURA,
+      enviar: () => gasCall('confirmReview', payload)
       .then(res => {
         // Baseline tras save OK (espejo de markStepSaved).
         updateSigningForm('review', f => ({ ...(f || {}), baseline: { accepted } }));
@@ -226,10 +244,13 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
       })
       .catch(e => {
         // STEPUP_REQUIRED dentro de la cola: no se reintenta a ciegas — propaga a la nube.
-        if (isStepUpRequiredError(e)) log.warn('Step10Review: confirmReview requires step-up (queued)');
-        else log.error('Step10Review: confirmReview failed (background)', { message: e.message });
+        if (isStepUpRequiredError(e)) {
+          log.warn('Step10Review: confirmReview requires step-up (queued)');
+          revokeStepUpFresh(); // al volver al paso 10 se pide el código, que es lo que falta
+        } else log.error('Step10Review: confirmReview failed (background)', { message: e.message });
         throw e;
-      }));
+      }),
+    }), { que: t(stepLabelKey('s_review')) });
     onAdvance(); // avance optimista inmediato
   };
 
@@ -319,6 +340,12 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
           <div className="kis-card" style={{ textAlign: 'center', color: 'var(--muted)', background: 'var(--bg)' }}>
             <i className="bi bi-exclamation-triangle" style={{ fontSize: '1.5rem', display: 'block', marginBottom: 8, color: '#a02020' }} />
             {t('signing.review.package_error')}
+            <div style={{ marginTop: 12 }}>
+              <button type="button" className="btn-secondary-kis" data-e2e="reintentar-paquete"
+                onClick={() => { setLoadErr(''); setAttempt(0); setReloadKey(k => k + 1); }}>
+                <i className="bi bi-arrow-clockwise me-1" />{t('pdf.retry')}
+              </button>
+            </div>
           </div>
         ) : !packageReady ? (
           <div className="kis-card" style={{ textAlign: 'center', color: 'var(--muted)', background: 'var(--bg)' }}>
@@ -362,6 +389,15 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
                     del cache del contexto) — el pipeline de descarga no cambia. */}
                 {currentEntry ? (
                   <PdfViewer data={currentEntry.bytes} url={currentEntry.url} title={docLabel(current)} />
+                ) : docsSinCargar[current.file_id] ? (
+                  <div role="alert" data-e2e="documento-sin-cargar"
+                    style={{ textAlign: 'center', padding: 48, color: '#a02020', border: '1px solid var(--border)', borderRadius: 8 }}>
+                    <div>{t('signing.review.doc_error')}</div>
+                    <button type="button" className="btn-secondary-kis" style={{ marginTop: 12 }}
+                      onClick={() => pedirDocumentoRef.current && pedirDocumentoRef.current(current)}>
+                      <i className="bi bi-arrow-clockwise me-1" />{t('pdf.retry')}
+                    </button>
+                  </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 48, color: 'var(--muted)', border: '1px solid var(--border)', borderRadius: 8 }}>
                     <span className="spinner-border spinner-border-sm me-2" />{t('signing.review.docs_loading')}

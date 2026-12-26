@@ -32,6 +32,7 @@ import { clasificarFalloDeEntrada } from '../lib/fallosDeEntrada';
 import SigningChildrenSelector from '../components/SigningChildrenSelector';
 // ★ CLI 403 — el estado de las pantallas 8/9/10 POR HIJO (lector único del tramo final).
 import { hijosPendientesEnPantalla, hayEstadoPorHijo, primerPendienteEnPantalla, hijoResueltoEnPantalla } from '../lib/pantallaDeFirma';
+import { lecturasFallidas, sinLecturasFallidas } from '../lib/lecturaConfirmada';
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 
@@ -65,6 +66,7 @@ export default function WizardPage() {
     otpEnvioEntrada, marcarOtpEntradaPedido, marcarOtpEntradaFallido,
     recoveredEmail, setRecoveredEmail,
     recoveryNonce, // IDENTITY-FROM-LINK: `n` = email_id del enlace (identidad canónica)
+    reviewConfirmadosLocales, // qué lecturas del paso 10 constan, van de camino o no llegaron
     reviewConfirmed, // input del mapeo central (catalog.stepEditMode)
     preguntarPorLosGuardados, // 18.bis.84 — «apuntado» no es «guardado»: se vuelve a preguntar
     programaDeLaSolicitud, // D181 — las preguntas van por programa: el precalentado usa su clave
@@ -111,7 +113,17 @@ export default function WizardPage() {
   // que su `pasos` tarda en reflejar lo recién hecho; esto evita que el candado del avance
   // «olvide» lo que el tutor acaba de completar entre pulso y pulso. Vive en React state (muere con
   // la pestaña): no es un dato que deba persistir — el servidor es la fuente durable.
-  const [resueltosLocales,  setResueltosLocales]  = useState({});
+  const [resueltosEnSesion, setResueltosEnSesion] = useState({});
+  // Una confirmación de lectura que NO llegó deja de contar: ese hijo vuelve a estar pendiente.
+  const resueltosLocales = useMemo(
+    () => sinLecturasFallidas(resueltosEnSesion, reviewConfirmadosLocales),
+    [resueltosEnSesion, reviewConfirmadosLocales]);
+  // Y el paso 10 deja de estar dado por hecho: con él marcado se abre en solo lectura, y volver a
+  // confirmar avanzaría sin mandar nada.
+  const lecturasSinLlegar = lecturasFallidas(reviewConfirmadosLocales).join('|');
+  useEffect(() => {
+    if (lecturasSinLlegar) removeCompletedStep(STEP_CATALOG.findIndex(s => s.id === 's_review'));
+  }, [lecturasSinLlegar, removeCompletedStep]);
   // P215 opción (b) ELIMINADA (CLI AD-SPLIT): el selector in-app de firmante
   // ('selectSigner' + signing_candidates) queda descartado por razón legal — la
   // identidad de firma se deriva SOLO server-side (recovery link per-guardian,
@@ -794,7 +806,11 @@ const handleNext = async (stepKey, data, extra = null) => {
         ...resueltosLocales,
         [screenIdActual]: { ...(resueltosLocales[screenIdActual] || {}), ...((enr && resuelve) ? { [enr]: true } : {}) },
       };
-      setResueltosLocales(nuevos);
+      // Se apunta sobre lo de la sesión, no sobre lo ya filtrado: si el reintento de otro hijo entra,
+      // el suyo sigue contando.
+      if (enr && resuelve) {
+        setResueltosEnSesion(prev => ({ ...prev, [screenIdActual]: { ...(prev[screenIdActual] || {}), [enr]: true } }));
+      }
       const pendientes = hijosPendientesEnPantalla(hijosFirma, screenIdActual, nuevos);
       if (pendientes.length) {
         // Quedan hijos por resolver en ESTA pantalla → al siguiente pendiente, SIN avanzar.

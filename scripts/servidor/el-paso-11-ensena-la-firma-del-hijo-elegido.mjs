@@ -107,7 +107,7 @@ try {
   afirmar('el paso 11 se siembra solo con el memo de SU hijo',
     /const signingSession = sesionDelHijo\(memoDeFirma,\s*signingSessionDe,\s*selectedEnrollmentId\)/.test(p11));
   afirmar('el paso 11 lee CON el hijo elegido',
-    /initiateSigningRead\(\{\s*resumeToken,\s*signingToken,\s*selectedEnrollmentId\s*\}\)/.test(p11));
+    /initiateSigningRead\(\{\s*resumeToken,\s*signingToken,\s*n: recoveryNonce,\s*recoveredEmail,\s*selectedEnrollmentId\s*\}\)/.test(p11));
   afirmar('el paso 11 guarda la lectura con su dueño',
     /setSigningSession\(res,\s*selectedEnrollmentId \|\| null\)/.test(p11));
 

@@ -9,6 +9,7 @@ import { laSaludNoCargo } from '../lib/cargaDegradada';       // `2026-09-16-la-
 import { seReintentaTrasFallo, codigoDelDescarte } from '../lib/rechazos';       // 18.bis.85: el ÚNICO sitio que decide si un rechazo se vuelve a intentar (lo consulta también el aviso) · 18.bis.84: y el que traduce lo que el trabajo apuntado descartó
 import { hermanosConSituacion } from '../lib/hermanos';                           // ★ CLI 403: los hijos admitidos con su estado por hijo
 import { primerSubpasoPendiente } from '../lib/pantallaDeFirma';                  // ★ CLI 403: aterrizar en la primera pantalla con algún hijo pendiente
+import { MARCA_DE_GRUPO, REGISTRADA, claveDeLectura, ponerMarca, paraGuardar, hayConfirmada } from '../lib/lecturaConfirmada'; // qué lectura del paso 10 consta y cuál solo se ha intentado
 import { fundirSesionDeFirma } from '../lib/sesionDeFirma';                       // drenaje :08 v1017: el memo del paso 11 recuerda de qué hijo es
 
 // P89 — Normalize AppSheet Y/N boolean strings to native booleans.
@@ -139,9 +140,8 @@ function saveSession(patch) {
 }
 
 // ★ CLI 467 — la marca de «he leído la carta y el contrato» de ESTA sesión, por expediente.
-// `'*'` = la marca DE GRUPO: la que escribía el booleano de antes, y la que se sigue escribiendo
-// cuando la sesión de firma no dice de qué hijo es (`signing_context.entity_id` ausente).
-const MARCA_DE_GRUPO_ = '*';
+// `'*'` (`MARCA_DE_GRUPO`) = la marca DE GRUPO: la que escribía el booleano de antes, y la que se
+// sigue escribiendo cuando la sesión de firma no dice de qué hijo es (`signing_context.entity_id`).
 
 /**
  * ⛔ QUÉ SE HACE CON EL VALOR VIEJO, DECLARADO (encargo CLI 467): hasta este cambio en
@@ -159,7 +159,7 @@ const MARCA_DE_GRUPO_ = '*';
 function marcasDeLecturaIniciales_(session) {
   const guardado = session && session.reviewConfirmadosLocales;
   if (guardado && typeof guardado === 'object') return { ...guardado };
-  return (session && session.reviewConfirmedLocal) ? { [MARCA_DE_GRUPO_]: true } : {};
+  return (session && session.reviewConfirmedLocal) ? { [MARCA_DE_GRUPO]: true } : {};
 }
 
 export function WizardProvider({ children }) {
@@ -593,6 +593,8 @@ export function WizardProvider({ children }) {
             log.warn('[DBG savequeue] el trabajo apuntado FALLÓ', { que: apuntado.que, motivo: t.motivo || '' });
             lastFailedSaveRef.current = apuntado.reintento || null;
             lastFailedQueRef.current = apuntado.que || '';
+            // Un guardado que dejó algo dado por hecho en pantalla (la lectura del paso 10) lo retira.
+            if (apuntado.reintento && apuntado.reintento.alFallar) apuntado.reintento.alFallar();
             marcarEstadoDeGuardado_('error', apuntado.que);
             resueltos.add(apuntado.job_id);
           } else if (t && t.estado === 'hecho') {
@@ -755,20 +757,22 @@ export function WizardProvider({ children }) {
    * Marca la lectura confirmada EN ESTA SESIÓN. `enrollmentId` = el hijo cuya documentación
    * se acaba de confirmar; sin él (sesión de firma legada, anclada al grupo) se guarda la
    * marca DE GRUPO, que es exactamente lo que hacía el booleano de antes.
+   *
+   * `estado` dice si CONSTA (por defecto), si va de camino o si no llegó (`lib/lecturaConfirmada.js`):
+   * solo lo que consta sobrevive a F5.
    */
-  const marcarLecturaConfirmada = useCallback((enrollmentId) => {
-    const k = enrollmentId ? String(enrollmentId) : MARCA_DE_GRUPO_;
+  const marcarLecturaConfirmada = useCallback((enrollmentId, estado = REGISTRADA) => {
     setReviewConfirmadosLocalesRaw((prev) => {
-      if (prev && prev[k]) return prev;
-      const next = { ...(prev || {}), [k]: true };
-      saveSession({ reviewConfirmadosLocales: next }); // sobrevive a F5 / navegación
+      const next = ponerMarca(prev, claveDeLectura(enrollmentId), estado);
+      if (next === prev) return prev;
+      saveSession({ reviewConfirmadosLocales: paraGuardar(next) }); // sobrevive a F5 / navegación
       return next;
     });
   }, []);
   // Compat de LECTURA para el camino SIN estado por hijo (un solo hijo admitido, o servidor que
   // todavía no manda `por_alumno[].pasos`): «¿se confirmó ALGO en esta sesión?», que es lo que
   // el booleano de antes significaba. El camino POR HIJO no lo mira.
-  const reviewConfirmedLocal = Object.keys(reviewConfirmadosLocales || {}).length > 0;
+  const reviewConfirmedLocal = hayConfirmada(reviewConfirmadosLocales);
   const [signingContext, setSigningContext] = useState(null);
 
   // ── STEP10-VIEWER (Diego 2026-06-11) — cache EN MEMORIA del paquete contractual ──
@@ -1311,6 +1315,7 @@ export function WizardProvider({ children }) {
     setOtpAutoSentForRecoveryRaw(false);
     setOtpEnvioEntrada({ at: null, error: null, errorAt: null });
     setSigningFormsRaw({}); // REBUILD-8-11: el input de firma muere con la sesión
+    setReviewConfirmadosLocalesRaw({}); // y las lecturas confirmadas: son de ESA solicitud
     // WIZARD-PERF-CACHE-SKELETON: el catálogo cacheado de preguntas NUNCA debe
     // sobrevivir al ciclo de auth — purgar al limpiar sesión (logout/clear/expiry).
     purgeQuestionsCache();

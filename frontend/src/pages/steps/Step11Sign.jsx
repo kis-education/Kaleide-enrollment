@@ -4,6 +4,7 @@ import { gasCall, initiateSigningRead } from '../../api';
 import { useWizard } from '../../context/WizardContext';
 import { signingIdentity_, fetchClientIp } from './signingCommon';
 import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
+import { hayEnviando, lecturasFallidas, MARCA_DE_GRUPO } from '../../lib/lecturaConfirmada';
 import * as log from '../../logger';
 import { sesionDelHijo } from '../../lib/sesionDeFirma'; // drenaje :08 v1017: el memo es del hijo elegido
 
@@ -47,7 +48,7 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
   // que parecía "reenviando documentos") y solo refrescamos en background. El despacho
   // del envelope es y sigue siendo SERVER-SIDE (kis-rule-0018) — aquí nunca se envía nada.
   const { recoveredEmail, recoveryNonce, signingSession: memoDeFirma, signingSessionDe, setSigningSession,
-    selectedEnrollmentId } = useWizard();
+    selectedEnrollmentId, setSelectedEnrollmentId, reviewConfirmadosLocales } = useWizard();
   // ★ drenaje :08 v1017 (`2026-11-15-el-segundo-hermano-no-puede-firmar`) — EL ESTADO ES EL DEL HIJO
   // ELEGIDO. El memo del contexto sobrevive al remontaje y una sesión de firma es de UN hijo: sin
   // esto, al pasar al segundo hermano en el selector el paso se sembraba con el estado del primero
@@ -73,6 +74,9 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
   // al instante (sin re-leer). null solo en la PRIMERA entrada de la sesión de navegación.
   const [session, setSession] = useState(signingSession || null); // { signerUrls, state }
   const [err, setErr] = useState('');
+  const [reintentando, setReintentando] = useState(false);
+  // La confirmación del paso 10 que no llegó: mientras falte, no hay nada que esperar por correo.
+  const sinLlegar = lecturasFallidas(reviewConfirmadosLocales);
   // `initiated`: la sesión ya tiene el envelope despachado (server-side). Sembrada
   // desde signerCtx (ya firmado) o desde el memo del contexto, y refinada por la lectura
   // read-only. Una vez true, NO se vuelve a poner false.
@@ -93,7 +97,8 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
       // Data-layer pieza 5: lectura de estado vía single-flight (de-dupe la tormenta
       // de create_only concurrentes). IDENTITY-COMPLETION (#30): identidad de SESIÓN.
       // ★ v1017: con el hijo elegido (el servidor ya lo honra en `create_only`, CLI 468).
-      const res = await initiateSigningRead({ resumeToken, signingToken, selectedEnrollmentId });
+      const res = await initiateSigningRead({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId });
+      setErr(''); // el sondeo sigue: en cuanto contesta, el aviso deja de ser cierto
       log.info('[DBG sign] readState', { initial, state: res && res.state, n_urls: ((res && res.signerUrls) || []).length });
       setSession(res);
       // WIZARD-UX TASK-1: persiste el estado en el memo del contexto (monótono: no
@@ -104,7 +109,8 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
       if (res && res.state === 'COMPLETED' && pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
       return res;
     } catch (e) {
-      if (initial) setErr(e.message || t('signing.generic_error'));
+      log.warn('Step11Sign: no se pudo leer el estado de la firma', { initial, code: e && e.code, message: e && e.message });
+      if (initial) setErr(t('signing.signing.status_error'));
       return undefined;
     }
   };
@@ -160,12 +166,40 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [signingToken, resumeToken, selectedEnrollmentId]); // eslint-disable-line
 
+  if (sinLlegar.length) {
+    const volverARevisar = () => {
+      if (sinLlegar[0] !== MARCA_DE_GRUPO) setSelectedEnrollmentId(sinLlegar[0]);
+      if (onBack) onBack();
+    };
+    return (
+      <div className="kis-card">
+        {backNav('top')}
+        <h2 style={{ color: 'var(--teal-dk)', fontWeight: 800, fontSize: '1.2rem' }}>{t(stepLabelKey('s_sign'))}</h2>
+        <div role="alert" data-e2e="lectura-no-llego" className="field-error mt-2 p-3 rounded" style={{ background: '#ffeaea' }}>
+          {t('signing.signing.review_not_registered')}
+          <div style={{ marginTop: 12 }}>
+            <button type="button" className="btn-primary-kis" onClick={volverARevisar}>{t('signing.signing.back_to_review')}</button>
+          </div>
+        </div>
+        {backNav('bottom')}
+      </div>
+    );
+  }
+
   if (err) {
     return (
       <div className="kis-card">
         {backNav('top')}
         <h2 style={{ color: 'var(--teal-dk)', fontWeight: 800, fontSize: '1.2rem' }}>{t(stepLabelKey('s_sign'))}</h2>
-        <div className="field-error mt-2 p-2 rounded" style={{ background: '#ffeaea' }}>{err}</div>
+        <div className="field-error mt-2 p-2 rounded" role="alert" data-e2e="estado-firma-sin-leer" style={{ background: '#ffeaea' }}>
+          {err}
+          <div style={{ marginTop: 10 }}>
+            <button type="button" className="btn-secondary-kis" disabled={reintentando}
+              onClick={() => { setReintentando(true); readState(true).finally(() => setReintentando(false)); }}>
+              <i className="bi bi-arrow-clockwise me-1" />{t('pdf.retry')}
+            </button>
+          </div>
+        </div>
         {backNav('bottom')}
       </div>
     );
@@ -218,7 +252,8 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
         <i className={initiated ? 'bi bi-envelope-check' : 'bi bi-envelope-arrow-up'}
            style={{ fontSize: '2.4rem', color: 'var(--teal-dk)' }} />
         <p style={{ color: 'var(--text, #2a2a2a)', maxWidth: 480, margin: '14px auto 4px', fontWeight: 600 }}>
-          {initiated ? sentBody : t('signing.signing.auto_queued')}
+          {initiated ? sentBody
+            : t(hayEnviando(reviewConfirmadosLocales) ? 'signing.signing.registering' : 'signing.signing.auto_queued')}
         </p>
       </div>
 
