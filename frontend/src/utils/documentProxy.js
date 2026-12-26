@@ -32,14 +32,13 @@ export async function fetchDocumentObjectUrl({ file_id, resume_token, signing_to
 }
 
 /**
- * Abre un documento privado en una pestaña nueva vía el proxy de bytes.
- * Revoca el object URL tras un margen para que la pestaña tenga tiempo de
- * cargarlo.
- *
- * @param {{file_id:string, resume_token?:string, signing_token?:string}} params
+ * Intenta abrir una pestaña nueva con esa dirección y dice si el navegador la dejó abrir.
+ * ⛔ Sin `noopener` en la llamada: con él `window.open` devuelve `null` SIEMPRE y no se podría
+ * distinguir «abierta» de «bloqueada». El vínculo con esta página se corta justo después.
  */
-export async function openDocument(params) {
-  const { url } = await fetchDocumentObjectUrl(params);
-  window.open(url, '_blank', 'noopener,noreferrer');
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+export function abrirEnPestana(url) {
+  const w = window.open(url, '_blank');
+  if (!w) return false;
+  try { w.opener = null; } catch { /* la pestaña ya está abierta */ }
+  return true;
 }

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
 import { gasCall, identidadDelEnlace } from '../../api';
-import { openDocument } from '../../utils/documentProxy';
+import VerArchivo from '../../components/VerArchivo';
 import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import StepUpReverify from '../../components/StepUpReverify';
@@ -105,7 +105,6 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
   const [status, setStatus] = useState(row.file_id ? 'success' : (row.en_vuelo ? 'uploading' : ''));
   const [fileId, setFileId] = useState(row.file_id || '');
   const [err,    setErr]    = useState('');
-  const [viewing, setViewing] = useState(false);
   const [stepUpRetry, setStepUpRetry] = useState(null); // null | () => void
 
   const isStepUpError = (e) => e?.code === 'STEPUP_REQUIRED' || /STEPUP_REQUIRED/.test(e?.message || '');
@@ -308,25 +307,6 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
     doUpload(file);
   };
 
-  const handleView = async () => {
-    if (!fileId || viewing) return;
-    setViewing(true);
-    setErr('');
-    try {
-      await openDocument({ file_id: fileId, resume_token: resumeToken, ...identidadDelEnlace(identidad) }); // ②24
-    } catch (e) {
-      if (isStepUpError(e)) {
-        log.warn('Step6: getDocument requires step-up');
-        setStepUpRetry(() => () => handleView());
-        return;
-      }
-      log.error('Step6: getDocument failed', { message: e.message });
-      setErr(t('doc.view_failed'));
-    } finally {
-      setViewing(false);
-    }
-  };
-
   const inputId = `file_${row.id}`;
 
   return (
@@ -459,19 +439,7 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
               etiqueta nueva, así que no hay texto que traducir ni que pueda quedar obsoleto. */}
           {row.file_name && <> — <strong>{row.file_name}</strong></>}
           &nbsp;
-          {fileId && (
-            <button
-              type="button"
-              className="btn btn-link p-0"
-              style={{ fontSize: 'inherit', verticalAlign: 'baseline' }}
-              onClick={handleView}
-              disabled={viewing}
-            >
-              {viewing
-                ? <><span className="spinner-border spinner-border-sm me-1" style={{ width: '0.8em', height: '0.8em' }} />{t('doc.view')}</>
-                : t('doc.view')}
-            </button>
-          )}
+          {fileId && <VerArchivo fileId={fileId} resumeToken={resumeToken} identidad={identidad} onStepUpVerified={onStepUpVerified} />}
           {/* 0º.sexdecies — el tipo y el dueño YA se guardaron al subir (DL-R16/DL-R17); esto
               solo los enseña de vuelta, en texto — no vuelve a ser un formulario. Sin tipo
               resuelto (subida antigua, o el catálogo no dio ninguno) no se pinta esa línea. */}
@@ -493,7 +461,7 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
         </div>
       )}
 
-      {/* DL-E39: la acción (subir/ver) devolvió STEPUP_REQUIRED → re-verificar y
+      {/* DL-E39: la subida devolvió STEPUP_REQUIRED → re-verificar y
           reintentar automáticamente la acción pendiente. */}
       {stepUpRetry && (
         <StepUpReverify

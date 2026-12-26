@@ -7576,6 +7576,103 @@ async function caminoArchivoQueNoSeSube(page, base) {
 }
 
 /**
+ * CAMINO · «Ver archivo» siempre enseña el archivo (pasos 6 y 7).
+ *
+ * El navegador solo deja abrir una pestaña unos segundos después de pulsar, y el archivo tarda más en
+ * llegar: hasta el 2026-12-26 se bloqueaba sin decir nada, y en el paso 7 un fallo era mudo.
+ * ⚠️ El Chromium sin ventana de esta batería NO bloquea pestañas nunca (medido; el de escritorio sí),
+ * así que el bloqueo se FINGE haciendo que `window.open` devuelva `null`, que es lo que devuelve.
+ */
+async function caminoVerUnArchivo(page, base) {
+  const c = new Camino('ver-un-archivo')
+  scenario.stage = 'hasta_preguntas'
+  if (!await entrarPorElEnlace(c, page, base)) return c
+  if (!await irADocumentos(c, page, '')) return c
+  c.esperarErrorConsola(/getDocument|Failed to load resource|network\/fetch/, 'se corta la descarga a propósito')
+  const TEXTOS = ['es', 'en'].map(l => JSON.parse(readFileSync(join(HERE, `../public/locales/${l}/translation.json`), 'utf8')))
+  const son = (clave) => new RegExp(TEXTOS.map(t => String(t[clave]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'))
+  const subir = async (name) => {
+    await page.locator('.add-btn').last().click()
+    await page.locator('.doc-attachment').last().locator('.doc-type').selectOption('MEDICAL_RECORD')
+    await page.locator('.doc-attachment').last().locator('input[type="file"]').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n% ${name}\n`) })
+    await page.locator('.doc-attachment').last().locator('.upload-status.success').waitFor({ timeout: LATENCY + 8000 }).catch(() => {})
+  }
+  const boton = (zona) => zona.getByRole('button', { name: son('doc.view') })
+  const abre = async (gesto) => {
+    const espera = page.context().waitForEvent('page', { timeout: LATENCY + 5000 }).catch(() => null)
+    await gesto()
+    const p = await espera
+    if (!p) return ''
+    await p.waitForURL(/^blob:/, { timeout: 4000 }).catch(() => {})
+    const texto = await p.locator('body').innerText({ timeout: 4000 }).catch(() => '')
+    await p.close()
+    return texto
+  }
+  const bloquear = (si) => page.evaluate((b) => {
+    window.__abrir = window.__abrir || window.open
+    window.open = b ? () => null : window.__abrir
+  }, si)
+  const CONTENIDO = 'ESTE ES EL ARCHIVO'
+  let respuesta = ''
+  const corte = async (route) => {
+    let b = {}
+    try { b = JSON.parse(route.request().postData() || '{}') } catch { /* no es nuestra */ }
+    if (b.action !== 'getDocument') return route.fallback()
+    c.evidencia.llamadas = (c.evidencia.llamadas || 0) + 1
+    if (respuesta === 'corta') return route.abort('connectionreset')
+    // Texto y no PDF: este Chromium no pinta un PDF, lo descarga, y no se podría leer qué abrió.
+    const cuerpo = respuesta === 'codigo'
+      ? { ok: false, error: { code: 'STEPUP_REQUIRED', message: 'Step-up re-verification required' } }
+      : { ok: true, base64: Buffer.from(CONTENIDO).toString('base64'), mimeType: 'text/plain', filename: 'uno.txt' }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cuerpo) })
+  }
+
+  await subir('uno.pdf')
+  await subir('dos.pdf')
+  const filas = page.locator('.doc-attachment')
+  c.evidencia.elementos = await filas.count()
+  if (!c.afirmar('ANCLA · hay dos archivos subidos y cada uno ofrece «Ver archivo»', c.evidencia.elementos >= 2 &&
+    (await boton(filas.nth(-1)).count()) === 1 && (await boton(filas.nth(-2)).count()) === 1, `hay ${c.evidencia.elementos} fila(s)`)) return c
+  const uno = filas.nth(-2)
+  await page.route('**/__gas*', corte)
+  try {
+    respuesta = 'codigo'
+    await boton(uno).click()
+    const casilla = uno.locator('input[autocomplete="one-time-code"]')
+    const pedir = uno.locator('button.btn-primary-kis')
+    await pedir.first().waitFor({ timeout: LATENCY + 5000 }).catch(() => {})
+    if ((await casilla.count()) === 0 && (await pedir.count())) await pedir.first().click()
+    if (!c.afirmar('(1) si el servidor pide el código, se pide junto al archivo', await casilla.waitFor({ timeout: 5000 }).then(() => true, () => false), 'no aparece la casilla')) return c
+    await casilla.fill('123456')
+    respuesta = ''
+    const trasCodigo = await abre(() => pedir.first().click())
+    c.afirmar('(2) y al teclearlo el archivo se abre solo', trasCodigo === CONTENIDO, `se abrió «${trasCodigo}»`)
+    c.afirmar('(3) si la pestaña se abrió no se ofrece otro enlace', (await uno.locator('[data-e2e="archivo-listo"]').count()) === 0, 'sale el enlace de respaldo')
+
+    await bloquear(true)
+    await boton(uno).click()
+    const listo = uno.locator('[data-e2e="archivo-listo"] a')
+    c.afirmar('(4) si el navegador bloquea la pestaña, se ofrece un enlace', await listo.waitFor({ timeout: LATENCY + 5000 }).then(() => true, () => false), 'no se dice nada')
+    if (!(await listo.count())) return c
+    c.afirmar('(5) y ese enlace abre el archivo', (await abre(() => listo.click())) === CONTENIDO, 'pulsarlo no abre nada')
+    await bloquear(false)
+
+    if (!await continuar(c, page, 6, 'al paso 7 con dos archivos')) return c
+    const repaso = page.locator('[data-e2e="repaso-documento"]')
+    await repaso.first().waitFor({ timeout: 8000 }).catch(() => {})
+    const dos = repaso.last()
+    if (!c.afirmar('(6) en el repaso cada archivo ofrece «Ver archivo» con su nombre', (await repaso.count()) >= 2 && (await boton(dos).count()) === 1, 'el botón no dice qué hace')) return c
+    respuesta = 'corta'
+    await boton(dos).click()
+    await dos.locator('[role="alert"]').waitFor({ timeout: LATENCY + 8000 }).catch(() => {})
+    c.afirmar('(7) si en el repaso no se puede traer, se dice', son('doc.view_failed').test((await dos.locator('[role="alert"]').allInnerTexts()).join(' ')), 'el fallo es mudo')
+    respuesta = ''
+    c.afirmar('(8) y se puede volver a pedir', (await abre(() => boton(dos).click())) === CONTENIDO, 'no se abre')
+  } finally { await page.unroute('**/__gas*', corte) }
+  return c
+}
+
+/**
  * CAMINO · «las opciones de sexo salen del catálogo» (`0º.tricies.duodecies` · DL-E51).
  *
  * El catálogo Capa 2 del producto (`person-gender-values`) promete en su propio comentario
@@ -13296,6 +13393,7 @@ const CAMINOS = [
   { nombre: 'idiomas-hablados', fn: caminoIdiomasHablados, minLlamadas: 1, minElementos: 11 },
   { nombre: 'nacimiento-imposible', fn: caminoNacimientoImposible, minLlamadas: 1, minElementos: 11 },
   { nombre: 'archivo-que-no-se-sube-se-dice', fn: caminoArchivoQueNoSeSube, minLlamadas: 1, minElementos: 1 },
+  { nombre: 'ver-un-archivo', fn: caminoVerUnArchivo, minLlamadas: 1, minElementos: 2 },
   { nombre: 'sexo-desde-el-catalogo', fn: caminoSexoDesdeElCatalogo, minLlamadas: 1, minElementos: 11 },
   // `①83` TRAMO A — el tipo de documento sale del catálogo (Row-ID), y lo LEGADO
   // (`passport`/`dni`/`nie`/`other`) no desaparece del desplegable híbrido.

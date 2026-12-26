@@ -48,8 +48,8 @@ async function medir(lib, paso, textos = TEXTOS) {
   if (typeof fn !== 'function') throw new Error('MEDICIÓN CIEGA: el módulo no exporta porQueNoSeSube');
   for (const [q, a, o, espera] of CASOS) if (fn(a, o) !== espera) return `${q}: se esperaba «${espera}» y sale «${fn(a, o)}»`;
   for (const [q, ancla] of EN_LA_PANTALLA) if (!paso.includes(ancla)) return q;
-  const claves = [...new Set([...lib.matchAll(/'((?:error|doc)\.[a-z_.]+)'/g), ...paso.matchAll(/'(doc\.(?:upload_failed\.[a-z_]+|view_failed))'/g)].map((m) => m[1]))];
-  if (claves.length < 12) throw new Error(`MEDICIÓN CIEGA: solo se leen ${claves.length} textos`);
+  const claves = [...new Set([...lib.matchAll(/'((?:error|doc)\.[a-z_.]+)'/g), ...paso.matchAll(/'(doc\.upload_failed\.[a-z_]+)'/g)].map((m) => m[1]))];
+  if (claves.length < 11) throw new Error(`MEDICIÓN CIEGA: solo se leen ${claves.length} textos`);
   for (const [l, t] of textos) for (const k of claves) if (!t[k]) return `falta ${k} en ${l}`;
   return null;
 }

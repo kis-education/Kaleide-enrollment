@@ -11,7 +11,7 @@ import CabeceraDeSujeto from '../../shared/CabeceraDeSujeto';
 import CalendarioDePagos from '../../shared/CalendarioDePagos';
 import SelectorDeFormaDePago from '../../shared/SelectorDeFormaDePago';
 import StepUpReverify from '../../components/StepUpReverify';
-import { openDocument } from '../../utils/documentProxy';
+import VerArchivo from '../../components/VerArchivo';
 import { translateRelationLabel, translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 import { fechaLegible } from '../../utils/fechas'; // 0º.vicies.sexies: EL único formateador
 import { formatReadOnlyValue } from '../../shared/QbSetRenderer';
@@ -1145,20 +1145,17 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                 ? t(docKey)
                 : (d.file_name || t('doc.generic_label'));
             return (
-              <div key={i} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'center' }}>
-                <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{label}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div key={i} data-e2e="repaso-documento" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'center' }}>
+                <span style={{ color: 'var(--muted)', minWidth: 170, overflowWrap: 'anywhere' }}>{label}</span>
+                <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                   <i className="bi bi-check-circle-fill" style={{ color: '#2e7d32', fontSize: '0.9rem' }} />
                   <span style={{ color: 'var(--text)', fontWeight: 500 }}>{t('doc.uploaded')}</span>
                   {/* CLI 82 / KAL-NEW-5: ver el documento vía proxy de bytes
                       (getDocument + resume_token), nunca un enlace público. */}
                   {d.file_id && (
-                    <button type="button" className="btn btn-link p-0"
-                      style={{ fontSize: '0.8rem', color: 'var(--teal-dk)', verticalAlign: 'baseline' }}
-                      onClick={() => openDocument({ file_id: d.file_id, resume_token: resumeToken, ...identidadDelEnlace({ n: recoveryNonce, recoveredEmail }) })
-                        .catch(e => log.error('Step7: getDocument failed', { message: e.message }))}>
-                      <i className="bi bi-box-arrow-up-right ms-1" />
-                    </button>
+                    <span style={{ minWidth: 0 }}>
+                      <VerArchivo fileId={d.file_id} resumeToken={resumeToken} identidad={{ n: recoveryNonce, recoveredEmail }} onStepUpVerified={markStepUpFresh} />
+                    </span>
                   )}
                 </span>
               </div>
