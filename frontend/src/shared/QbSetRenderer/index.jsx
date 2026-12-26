@@ -3,33 +3,9 @@ import { meetsConditions } from './conditions';
 import CabeceraDeSujeto from '../CabeceraDeSujeto';
 import * as log from '../../logger';
 import { valorDeSiNo, opcionesMarcadas } from '../../lib/respuestaGuardada';
-
-/**
- * `0º.tricies.septies` (2026-09-09) — a qué `person_type_id` repite esta pregunta.
- *
- * Lee el campo YA RESUELTO por el KMS (`qb_audienceRepeatOverPersonType_`,
- * `kis-app kms-server/qb/audience-categories.gs`) — el catálogo Capa 2 declarado ahí es
- * la fuente de verdad, no una comparación escrita a mano en este fichero. Diego,
- * 2026-09-09: *«No se hardcodean valores en el código. Jamás. Los catálogos son siempre
- * de clase 2.»*
- *
- * **Con respaldo declarado, no ciego**: si la hidratación todavía no proyecta
- * `repeat_over_person_type_id` (ventana de publicación entre repos, o una hidratación
- * vieja en caché), se cae a comparar el código crudo con los DOS valores que ya se
- * guardan hoy (`participant`/`client`) — el comportamiento byte-idéntico de antes de
- * este cambio. Un tercer código futuro solo funciona sin tocar este fichero cuando el
- * KMS manda el campo resuelto.
- *
- * @param {object} q la pregunta enriquecida
- * @returns {?string} 'applicant' | 'guardian' | null
- */
-function repeatOverPersonType(q) {
-  if (q && q.repeat_over_person_type_id != null) return q.repeat_over_person_type_id || null;
-  const aud = q && q.audience_category_id;
-  if (aud === 'participant') return 'applicant';
-  if (aud === 'client') return 'guardian';
-  return null;
-}
+import {
+  repeatOverPersonType, respuestasDeCadaCual, contextoDeCondiciones, piezasDelConjunto_, controlDeLaPregunta,
+} from './piezas';
 
 /**
  * QbSetRenderer — shared question-set renderer (DL-Q05 §5 Capa D qb-render).
@@ -63,6 +39,7 @@ function repeatOverPersonType(q) {
  *   readOnly     bool   When true, render values instead of inputs.
  *   locale       string Currently unused; reserved for future i18n hooks.
  *   t            fn     i18next translator (used for fallback person names).
+ *   sinContestar Set    Claves de las obligatorias que faltan: se señalan bajo su pregunta.
  */
 export default function QbSetRenderer({
   sets = [],
@@ -74,61 +51,15 @@ export default function QbSetRenderer({
   locale,
   t,
   initiatorEmail,
+  sinContestar,
 }) {
   const applicants = persons.filter(p => p.person_type_id === 'applicant');
   const guardians  = persons.filter(p => p.person_type_id === 'guardian');
 
-  // ── ÚNICO SITIO DEL ASISTENTE QUE DECIDE DE QUIÉN ES UNA RESPUESTA AL PINTARLA ──────
-  // Una pregunta GENERAL la contesta el EXPEDIENTE: su clave es `question_id__<grupo>`,
-  // y así la compone este mismo componente más abajo y así la guarda hoy el KMS.
-  //
-  // Pero durante un tiempo el KMS guardó esas respuestas contra el PRIMER TUTOR del grupo
-  // (el iniciador de la sesión de respuestas, que no es el sujeto de la respuesta). Al
-  // volver, ninguna clave casaba y el cuestionario salía EN BLANCO con las respuestas
-  // guardadas y servidas correctamente: 31 contestadas, 0 pintadas (medido 2026-08-09).
-  // El escritor ya está arreglado y lo guardado se migró, pero una respuesta que la
-  // familia dejó escrita NO se vuelve a perder por venir atribuida a otro: si de una
-  // pregunta general llega UNA respuesta y no trae la clave del expediente, se pinta
-  // igual. Una pregunta general tiene UNA respuesta por expediente, así que no hay a
-  // quién confundir.
-  //
-  // Se normaliza AQUÍ, una sola vez y antes de nada, para que el valor que se pinta y las
-  // condiciones que deciden si la pregunta se ve miren EXACTAMENTE lo mismo. Repartir
-  // esta regla entre el pintado y las condiciones es cómo vuelven a divergir.
-  const respuestasEfectivas = (() => {
-    if (!groupId || !responses) return responses;
-    const generales = [];
-    sets.forEach(set => (set.items || []).forEach(item => {
-      const q = item.question;
-      if (q && q.question_id && !repeatOverPersonType(q)) generales.push(q.question_id);
-    }));
-    let out = responses;
-    generales.forEach(qid => {
-      const claveDelExpediente = `${qid}__${groupId}`;
-      if (out[claveDelExpediente] !== undefined && out[claveDelExpediente] !== '') return;
-      const suelta = Object.keys(responses).find(
-        k => k.startsWith(`${qid}__`) && responses[k] !== undefined && responses[k] !== ''
-      );
-      if (!suelta) return;
-      if (out === responses) out = { ...responses };
-      out[claveDelExpediente] = responses[suelta];
-    });
-    return out;
-  })();
 
-  // Map question_code → question_id, derivado de las preguntas recibidas. Lo
-  // necesita meetsConditions para resolver las conditions PARENT_ANSWER (que
-  // sólo traen parent_question_code) a la clave de respuesta `${id}__${personKey}`.
-  const codeToId = {};
-  sets.forEach(set => (set.items || []).forEach(item => {
-    const q = item.question;
-    if (q && q.question_code) codeToId[q.question_code] = q.question_id;
-  }));
-
-  // Email del iniciador (Step 1). El consumidor lo pasa explícito; como red de
-  // seguridad para otros consumidores, lo leemos de la sesión del wizard.
-  const effectiveInitiatorEmail = initiatorEmail != null ? initiatorEmail : readInitiatorEmail();
-  const condCtx = { codeToId, initiatorEmail: effectiveInitiatorEmail };
+  // Lo que se pinta y lo que decide si una pregunta se ve miran EXACTAMENTE lo mismo.
+  const respuestasEfectivas = respuestasDeCadaCual({ sets, responses, persons, groupId });
+  const condCtx = contextoDeCondiciones(sets, initiatorEmail);
 
   // ── DBG-SESSION (bug 2 caso C): por cada pregunta×persona, si meetsConditions la
   // muestra u oculta. En un useEffect (NO en render) para no hacer setState durante
@@ -223,6 +154,7 @@ export default function QbSetRenderer({
         onChange={v => setResponse(pieza.key, v)}
         readOnly={readOnly}
         respondentKey={groupId}
+        falta={!!(sinContestar && sinContestar.has(pieza.key))}
         t={tr}
       />
     </div>
@@ -240,6 +172,7 @@ export default function QbSetRenderer({
           onChange={v => setResponse(key, v)}
           readOnly={readOnly}
           respondentKey={pieza.personKey}
+          falta={!!(sinContestar && sinContestar.has(key))}
           t={tr}
         />
       </div>
@@ -373,146 +306,8 @@ const TITULO_DEL_CONJUNTO_EN_UN_HIJO = {
   color: 'var(--teal-dk)', fontSize: '0.92rem', fontWeight: 700, margin: '0 0 10px',
 };
 
-// ─── QUÉ PIEZAS PINTA UN CONJUNTO, en orden ──────────────────────────────────────────
-//
-// Salió del cuerpo del componente el 2026-08-26 (`0º.tricies.vicies.septies`) SIN cambiar
-// una línea de lo que decide: hacía falta poder calcular las piezas de TODOS los conjuntos
-// antes de pintar ninguno, para saber cuántos sujetos distintos tiene el PASO. Qué se pinta
-// y en qué orden es exactamente lo de antes.
-//
-// ⛔ NO decide de quién es una pregunta (lo declara el catálogo con `audience_category_id`)
-// ni compone la clave de la respuesta: eso sigue donde estaba, al pintar.
-function piezasDelConjunto_(set, { applicants, guardians, respuestasEfectivas, groupId, condCtx, tr }) {
-  const piezas = [];
-  agruparPorSujeto_(set).forEach((bloque, bi) => {
-    // Preguntas DE LA SOLICITUD: igual que siempre, una por una y sin encabezado —
-    // no tienen sujeto que agrupar (su clave es el expediente).
-    if (bloque.tipo === 'general') {
-      const q = bloque.pregunta;
-      // Conditions (INITIATOR_EMAIL, etc.) se evalúan con la clave de grupo.
-      if (!meetsConditions(q, null, respuestasEfectivas, groupId, condCtx)) return;
-      piezas.push({ tipo: 'general', q, key: `${q.question_id}__${groupId}` });
-      return;
-    }
-
-    // Preguntas CON AUDIENCIA declarada: un área por sujeto, con su nombre UNA vez
-    // y todas sus preguntas debajo (0º.tricies.decies).
-    const esAlumno = bloque.repeatOver === 'applicant';
-    const sujetos  = esAlumno ? applicants : guardians;
-    sujetos.forEach((persona, pi) => {
-      const personKey = persona.person_id || persona._uid;
-      // Las condiciones se siguen evaluando POR SUJETO: una pregunta que no aplica
-      // a este hijo no sale en SU grupo. Si no le queda ninguna, no se pinta.
-      const suyas = bloque.preguntas.filter(
-        q => meetsConditions(q, persona, respuestasEfectivas, personKey, condCtx));
-      if (!suyas.length) return;
-      const name = [persona.first_name, persona.last_name].filter(Boolean).join(' ')
-        || (esAlumno
-          ? `${tr('applicant.title', { n: pi + 1 }) || 'Applicant'} ${pi + 1}`
-          : `${tr('guardian.title',  { n: pi + 1 }) || 'Guardian'} ${pi + 1}`);
-      piezas.push({
-        // `esAlumno` viaja en la pieza desde 2026-09-20: quien pinta necesita distinguir
-        // «de un hijo» de «del tutor» para decidir qué va en una sección propia y qué se
-        // queda arriba. ⛔ NO decide de quién es la pregunta — eso ya venía resuelto.
-        tipo: 'sujeto', bi, personKey, suyas, name, esAlumno,
-        icono: esAlumno ? 'bi-person' : 'bi-person-fill',
-      });
-    });
-  });
-  return piezas;
-}
-
-// ─── 0º.tricies.decies (2026-08-22) · LAS PREGUNTAS SE AGRUPAN POR SUJETO ────────────
-//
-// Diego, 2026-08-22: «tampoco salen agrupadas. Tienes que ir al alimón, mirando a quién le
-// corresponden. Lo lógico es que dentro de cada pill, haya un área de agrupación por sujeto».
-//
-// El recorrido de siempre era pregunta×sujeto (`items.map` por fuera, `applicants.map` por
-// dentro) ⇒ con dos hijos salía: pregunta 1 de Jara · pregunta 1 de Pepito · pregunta 2 de
-// Jara… La familia saltaba de un hijo a otro en CADA línea y tenía que leer el nombre en
-// todas para saber a quién contestaba. Esta función invierte el recorrido: reparte los
-// elementos del conjunto en BLOQUES, y quien pinta recorre sujeto → sus preguntas.
-//
-// ⛔ EL SITIO DEL BLOQUE ES EL DE SU PRIMERA PREGUNTA, no el final del conjunto. Un conjunto
-// que mezcla preguntas de la solicitud con preguntas de alumno conserva así el orden en que
-// el colegio las declaró; empujar los grupos al final movería preguntas que hoy salen arriba.
-// Con un conjunto homogéneo —el caso normal— el resultado es idéntico a cualquier otra regla.
-//
-// ⛔ SOLO agrupa lo que tiene AUDIENCIA declarada (repite por `applicant`/`guardian`, hoy
-// `participant`/`client`). Una pregunta de la solicitud no tiene sujeto: se queda como
-// bloque suelto y se pinta EXACTAMENTE como hoy.
-//
-// ⛔ NO decide de quién es una pregunta: eso lo declara el catálogo (`audience_category_id`,
-// resuelto por el KMS a `repeat_over_person_type_id` — `0º.tricies.septies`) y llega ya
-// resuelto. Aquí solo se AGRUPA lo que llega, conservando el orden de `set.items` (que es
-// el `sequence`/`display_order` del conjunto) dentro de cada sujeto.
-function agruparPorSujeto_(set) {
-  const bloques = [];
-  const abierto = {};   // repeatOver → el bloque ya abierto, para que TODAS caigan en él
-  (set.items || []).forEach(item => {
-    const q = item && item.question;
-    if (!q) return;
-    const repeatOver = repeatOverPersonType(q);
-    if (!repeatOver) {
-      bloques.push({ tipo: 'general', pregunta: q });
-      return;
-    }
-    if (!abierto[repeatOver]) {
-      abierto[repeatOver] = { tipo: 'audiencia', repeatOver, preguntas: [] };
-      bloques.push(abierto[repeatOver]);
-    }
-    abierto[repeatOver].preguntas.push(q);
-  });
-  return bloques;
-}
-
-// Lee el email del iniciador desde la sesión del wizard (sessionStorage
-// 'kis_wizard_session' → stepData.email.primary_email). Fallback cuando el
-// consumidor no pasa initiatorEmail como prop. Ver WizardContext SESSION_KEY.
-function readInitiatorEmail() {
-  try {
-    const s = JSON.parse(sessionStorage.getItem('kis_wizard_session') || 'null');
-    return (s && s.email && s.email.primary_email) || '';
-  } catch (e) {
-    return '';
-  }
-}
-
 // ─── Internal: single input renderer ─────────────────────────────────────────
 
-// ─── ③51 (2026-08-16) · EL CONTROL LO DECIDE LO DECLARADO, NO EL CÓDIGO DEL TIPO ─────
-//
-// La ficha de un tipo de respuesta DECLARA con qué control se pinta (`ui_widget`, catálogo
-// Capa 2 del KMS `config/qb-response-types.html`). Hasta ③51 esa declaración NO LLEGABA aquí
-// y este fichero elegía por el CÓDIGO del tipo: cambiar el control declarado no tenía NINGÚN
-// efecto, y los dos tipos de escala —declarados `scale_buttons`— se pintaban como un área de
-// texto libre.
-//
-// ⛔ LA CAÍDA NO ES ADORNO: sin control declarado, o con uno que este fichero no sabe pintar,
-// se pinta EXACTAMENTE lo de siempre. Una familia no puede quedarse sin poder contestar
-// porque el colegio declare un control que la pantalla aún no conoce.
-//
-// El vocabulario vive en el catálogo y AQUÍ; el servidor lo transporta VERBATIM sin
-// validarlo (una tercera copia de la lista es justo el defecto que ③51 cerró).
-const CONTROLES_QUE_SE_SABEN_PINTAR = ['input', 'textarea', 'switch', 'radio_or_select', 'checkboxes'];
-
-function controlDeLaPregunta(question) {
-  const declarado = (question.ui_widget || '').toString().trim().toLowerCase();
-  if (declarado && CONTROLES_QUE_SE_SABEN_PINTAR.includes(declarado)) return declarado;
-  if (declarado) {
-    // `scale_buttons` cae aquí HOY, y se dice: el control declarado no dice de 1 a cuánto va
-    // la escala, y sacar el rango del código del tipo sería volver a elegir por el código —
-    // exactamente lo que ③51 cierra. Decisión abierta anotada en la cola (③51).
-    console.warn(`[QbSetRenderer] control declarado "${declarado}" que esta pantalla aún no sabe pintar — se pinta el de siempre (por el código del tipo).`);
-  }
-  // CAÍDA: el código del tipo, tal y como se elegía hasta ③51. Verbatim.
-  const type = (question.response_type_code || question.response_type_id || 'text').toString().toLowerCase();
-  if (type === 'boolean') return 'switch';
-  if (type === 'select') return 'radio_or_select';
-  if (type === 'multi_select' || type === 'multi-select') return 'checkboxes';
-  if (type === 'number') return 'number';
-  return 'textarea';
-}
 
 /**
  * ⛔⛔ `0º.tricies.vicies.decies` (2026-08-26) · EL GRUPO DE REDONDELES LLEVA A LA PERSONA.
@@ -531,7 +326,18 @@ function controlDeLaPregunta(question) {
  * pregunta. La clave (`${question_id}__${personKey}`) se compone al pintar y NO se toca —
  * es la que guarda y recupera lo contestado, y tocarla desvincularía todo lo ya respondido.
  */
-function QuestionField({ question, value, onChange, readOnly, respondentKey, t = s => s }) {
+function QuestionField({ falta = false, ...props }) {
+  const { t = s => s } = props;
+  if (!falta) return <CampoDeLaPregunta {...props} />;
+  return (
+    <div data-e2e="obligatoria-sin-contestar">
+      <CampoDeLaPregunta {...props} />
+      <div className="field-error">{t('step5.required_one')}</div>
+    </div>
+  );
+}
+
+function CampoDeLaPregunta({ question, value, onChange, readOnly, respondentKey, t = s => s }) {
   // ③51 — el CONTROL sale de lo declarado (`ui_widget`), con caída al código del tipo.
   const control = controlDeLaPregunta(question);
 
@@ -579,13 +385,13 @@ function QuestionField({ question, value, onChange, readOnly, respondentKey, t =
         {question.options?.length <= 5 ? (
           <div>
             {question.options.map(o => (
-              <div key={o.option_id} className="form-check">
+              <label key={o.option_id} className="form-check" style={{ cursor: 'pointer' }}>
                 <input type="radio" className="form-check-input"
                   name={`q_${question.question_id}__${respondentKey}`}
                   checked={value === o.option_value}
                   onChange={() => onChange(o.option_value)} />
-                <label className="form-check-label">{o.text}</label>
-              </div>
+                <span className="form-check-label">{o.text}</span>
+              </label>
             ))}
           </div>
         ) : (
@@ -605,15 +411,15 @@ function QuestionField({ question, value, onChange, readOnly, respondentKey, t =
         <label className="form-label">{question.question_text}{question.is_required && ' *'}</label>
         {question.help_text && <div className="form-text mb-1">{question.help_text}</div>}
         {(question.options || []).map(o => (
-          <div key={o.option_id} className="form-check">
+          <label key={o.option_id} className="form-check" style={{ cursor: 'pointer' }}>
             <input type="checkbox" className="form-check-input"
               checked={sel.includes(o.option_value)}
               onChange={e => {
                 if (e.target.checked) onChange([...sel, o.option_value]);
                 else onChange(sel.filter(v => v !== o.option_value));
               }} />
-            <label className="form-check-label">{o.text}</label>
-          </div>
+            <span className="form-check-label">{o.text}</span>
+          </label>
         ))}
       </div>
     );

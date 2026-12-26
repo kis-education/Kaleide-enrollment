@@ -664,8 +664,22 @@ const CONJUNTO_DE_TIPOS = {
   ],
 };
 
+/** Una obligatoria por hijo, y otra que su condición no deja ver. Solo con `respuestasMode: 'obligatoria'`. */
+const obligatoria_ = (n, texto, conditions) => {
+  const item = preguntaSuelta_(n, 'BOOLEAN', 'switch', texto, []);
+  return { ...item, question: { ...item.question, is_required: true, audience_category_id: 'participant', conditions } };
+};
+const CONJUNTO_CON_OBLIGATORIAS = {
+  ...CONJUNTO_DE_TIPOS, set_id: 'set-e2e-obligatorias', set_code: 'E2E_OBLIGATORIAS', designation: 'Obligatorias (E2E)',
+  items: [
+    obligatoria_('muda', 'Trae una muda de ropa', []),
+    obligatoria_('invisible', 'Esta no la ve nadie', [{ kind: 'AGE', operator: 'GTE', value: 99 }]),
+  ],
+};
+
 /** El catálogo que sirve el banco, con los conjuntos especiales SOLO si el escenario los pide. */
 function catalogoConEscenario_(scenario) {
+  if (scenario && scenario.respuestasMode === 'obligatoria') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_CON_OBLIGATORIAS] };
   if (scenario && scenario.respuestasMode === 'como_texto') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_DE_TIPOS] };
   if (!scenario || !scenario.conjuntoVacio) return QUESTIONS;
   return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_SIN_PREGUNTAS, CONJUNTO_QUE_SUS_CONDICIONES_VACIAN] };

@@ -6,6 +6,7 @@ import LockedBanner from '../../components/LockedBanner';
 import StepSkeleton from '../../components/StepSkeleton';
 import StepNav from '../../components/StepNav';
 import QbSetRenderer from '../../shared/QbSetRenderer';
+import { obligatoriasSinContestar, respuestasDeCadaCual } from '../../shared/QbSetRenderer/piezas';
 import * as log from '../../logger';
 
 export default function Step5Questions({ onNext, onBack, locked, onUnlock, savePending }) {
@@ -16,6 +17,7 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
           // Va en las dependencias de la carga de abajo: así el cuestionario se vuelve a pedir
           // aunque esta pantalla YA esté montada. Sin esto, quien está mirando el paso 5 no se
           // entera hasta navegar fuera y volver.
+          setValidationError,
           catalogoRevision } = useWizard();   // D181 — las preguntas van por programa
 
   // WIZARD-PERF-CACHE-SKELETON: paint instantáneo (stale-while-revalidate). Si hay
@@ -102,12 +104,29 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
 
   const setResponse = (key, val) => setResponses(prev => ({ ...prev, [key]: val }));
 
+  // Lo que el colegio declaró obligatorio se contesta antes de seguir. Se SEÑALA al pulsar «Continuar»
+  // (no al abrir: nadie ha dejado nada sin contestar todavía) y se apaga solo según se contesta.
+  const [senalar, setSenalar] = useState(false);
+  const faltan = loading || catalogoFallo ? [] : obligatoriasSinContestar({
+    sets, responses, persons, groupId: enrollmentGroupId, initiatorEmail: stepData.email?.primary_email, t,
+  });
+  useEffect(() => {
+    if (!senalar) return;
+    setValidationError(faltan.length ? t('step5.required_missing', { n: faltan.length }) : '');
+    if (!faltan.length) setSenalar(false);
+  }, [senalar, faltan.length]); // eslint-disable-line
+  const senalarLoQueFalta = () => {
+    setSenalar(true);
+    setTimeout(() => document.querySelector('[data-e2e="obligatoria-sin-contestar"]')
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+  };
+
   const handleBack = () => {
     updateStep('questions', responses);
     onBack();
   };
 
-  const handleNext = () => {
+  const guardarLoContestado = () => {
     // Batch-save all responses
     // ⛔ `0º.tricies.septtricies` §9.4 — AQUÍ EL VACÍO SOLO PUEDE SER UN DEFECTO.
     // Aquí vivía `respondent_id: respondentId || enrollmentGroupId`, que archivaba la
@@ -124,7 +143,9 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
     // demás se guardan igual. Y el SUELO sigue siendo el servidor, que no falla cerrado
     // (es el suelo de un cliente que puede ir por detrás) — solo lo cuenta.
     const sinSujeto = [];
-    const rows = Object.entries(responses).reduce((acc, [key, val]) => {
+    const rows = Object.entries(
+      respuestasDeCadaCual({ sets, responses, persons, groupId: null }) || {}
+    ).reduce((acc, [key, val]) => {
       const [qid, respondentId] = key.split('__');
       if (!respondentId) { sinSujeto.push(key); return acc; }
       acc.push({
@@ -170,6 +191,18 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
       // decía «tu último cambio» y la familia no sabía QUÉ no se guardó (②24.sexies). Sale
       // del mismo texto que titula el paso, no de un mapeo escrito a mano.
       enqueueSave(saveFactory, { independiente: true, que: t('step.questions') });
+    }
+  };
+
+  const handleNext = () => {
+    // Bloqueado sin poder abrirlo (solicitud ya enviada) solo se pasa página.
+    const puedeContestar = !locked || !!onUnlock;
+    guardarLoContestado();   // también cuando faltan: lo contestado hasta aquí no se pierde
+    if (puedeContestar && faltan.length) {
+      if (locked) onUnlock();
+      updateStep('questions', responses);
+      senalarLoQueFalta();
+      return;
     }
     log.info('Step5: onNext questions', responses);
     updateStep('questions', responses);
@@ -229,6 +262,7 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
               t={t}
               locale={i18n.language}
               initiatorEmail={stepData.email?.primary_email}
+              sinContestar={senalar ? new Set(faltan.map(f => f.key)) : null}
             />
           </fieldset>
         </div>

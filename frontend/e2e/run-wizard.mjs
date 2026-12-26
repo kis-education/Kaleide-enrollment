@@ -5539,6 +5539,63 @@ async function caminoRespuestasVuelven(page, base) {
 }
 
 /**
+ * UNA PREGUNTA OBLIGATORIA NO SE PUEDE DEJAR SIN CONTESTAR.
+ *
+ * El colegio la declara, el cuestionario le ponía su asterisco y dejaba seguir y enviar igual. Se mide
+ * en los dos sitios: el paso 7 no envía y dice cuáles faltan, y el paso 5 no avanza y las señala. Una
+ * que no se ve no se exige, y un «No» la contesta.
+ */
+async function caminoUnaObligatoriaSeContesta(page, base) {
+  const c = new Camino('una-obligatoria-se-contesta')
+  scenario.stage = 'lista_para_enviar'
+  scenario.respuestasMode = 'obligatoria'
+  const senaladas = () => page.$$('[data-e2e="obligatoria-sin-contestar"]').then(x => x.length)
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForSelector('[data-e2e="repaso-obligatorias"]', { timeout: 15000 }).catch(() => {})
+    const lista = await page.$$eval('[data-e2e="repaso-obligatorias"] li', xs => xs.map(x => x.textContent.trim()))
+    c.afirmar('el repaso dice cuáles faltan, de quién, y no la que no se ve',
+      lista.length > 0 && lista.every(x => x.startsWith('Trae una muda de ropa · ')), JSON.stringify(lista))
+    const hijos = lista.length
+
+    await page.check('#consent_gdpr'); await page.check('#consent_legal')
+    await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()
+    await page.waitForTimeout(1200)
+    c.afirmar('con una obligatoria sin contestar no se envía',
+      !llamadas('submitEnrollmentSession').length && await dondeEstoy(page) === 6,
+      `envíos = ${llamadas('submitEnrollmentSession').length}, paso ${await dondeEstoy(page)}`)
+
+    if (!c.afirmar('el repaso ofrece ir a contestarlas', !!(await page.$('[data-e2e="ir-a-las-obligatorias"]')))) return c
+    await page.click('[data-e2e="ir-a-las-obligatorias"]')
+    await page.waitForSelector('[data-e2e="pregunta-si-no"]', { timeout: 15000 }).catch(() => {})
+    c.afirmar('lleva al cuestionario, sin candado y sin nada señalado todavía',
+      await dondeEstoy(page) === 4 && !(await page.$(BTN_EDITAR)) && await senaladas() === 0,
+      `paso ${await dondeEstoy(page)}, señaladas ${await senaladas()}`)
+    c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, (await page.$$('input, textarea')).length)
+
+    const seguir = page.locator('button.btn-primary-kis:not([data-e2e])').last()
+    await seguir.click()
+    await page.waitForTimeout(600)
+    c.afirmar('«Continuar» no pasa de paso y señala una por hijo',
+      await dondeEstoy(page) === 4 && await senaladas() === hijos, `paso ${await dondeEstoy(page)}, señaladas ${await senaladas()} de ${hijos}`)
+
+    for (let i = 0; i < hijos; i++) {
+      await page.locator('[data-e2e="pregunta-si-no"]').nth(i).locator('input').nth(1).click()
+    }
+    await page.waitForTimeout(300)
+    c.afirmar('contestar «No» quita la señal', await senaladas() === 0, `señaladas ${await senaladas()}`)
+    await seguir.click()
+    await page.waitForTimeout(800)
+    c.afirmar('contestadas todas, se sigue', await dondeEstoy(page) === 5, `paso ${await dondeEstoy(page)}`)
+    await esperarSilencioDeRed(15000, 800)
+  } finally {
+    scenario.respuestasMode = 'ok'
+    scenario.stage = 'hasta_preguntas'
+  }
+  return c
+}
+
+/**
  * UN «NO» GUARDADO SIGUE SIENDO «NO», Y UNAS CASILLAS GUARDADAS NO SALEN EN BLANCO.
  *
  * El KMS guarda las respuestas como texto. Al volver, un «No» se pintaba como «Sí» y las casillas
@@ -13046,6 +13103,8 @@ const CAMINOS = [
   { nombre: 'respuestas-vuelven', fn: caminoRespuestasVuelven, minLlamadas: 1, minElementos: 11 },
   // Lo guardado vuelve como texto: un «No» sigue siendo «No», y unas casillas no salen en blanco.
   { nombre: 'un-no-guardado-sigue-siendo-no', fn: caminoUnNoGuardadoSigueSiendoNo, minLlamadas: 1, minElementos: 11 },
+  // Una pregunta obligatoria del cuestionario no se puede saltar: ni al continuar ni al enviar.
+  { nombre: 'una-obligatoria-se-contesta', fn: caminoUnaObligatoriaSeContesta, minLlamadas: 1, minElementos: 2 },
   // ②24.sexies — cuando el servidor descarta el cuestionario, la familia se entera.
   { nombre: 'respuestas-rechazadas-se-dicen', fn: caminoRespuestasRechazadasSeDicen, minLlamadas: 1, minElementos: 11 },
   // 18.bis.84 — «apuntado» no es «guardado»: el asistente vuelve a preguntar cómo acabó el

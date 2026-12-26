@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useWizard } from '../../context/WizardContext';
-import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
+import { stepLabelKey, STEP_CATALOG } from './catalog'; // #11: el nombre del paso sale del catálogo
 import { gasCall, fetchLookups, fetchQuestions, requestCorrection, identidadDelEnlace,
          simularCuotas } from '../../api';
 import StepNav from '../../components/StepNav';
@@ -15,6 +15,7 @@ import { openDocument } from '../../utils/documentProxy';
 import { translateRelationLabel, translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 import { fechaLegible } from '../../utils/fechas'; // 0º.vicies.sexies: EL único formateador
 import { formatReadOnlyValue } from '../../shared/QbSetRenderer';
+import { obligatoriasSinContestar } from '../../shared/QbSetRenderer/piezas';
 import { CONSENT_TEXTS } from '../../consentTexts';
 import * as log from '../../logger';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
@@ -526,7 +527,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
   const lang         = i18n.language?.startsWith('en') ? 'en' : 'es';
   const { enrollmentGroupId, resumeToken, stepData, awaitPendingSave, hasPendingSave, isSubmitted, setIsSubmitted,
           enqueueSave, setSubmitError, setValidationError, recoveryNonce, recoveredEmail,
-          isStepUpFresh, markStepUpFresh,
+          isStepUpFresh, markStepUpFresh, setCurrentStep, removeCompletedStep,
           programaDeLaSolicitud } = useWizard(); // UX-3 + UX-1 + ②24 + ②27 + D181
 
   // DL-E39 ENMIENDA (gate de ENTRADA, Diego 2026-06-06): el enmascarado per-campo
@@ -622,6 +623,19 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     });
   })();
 
+  // Las obligatorias que se saltaron (una solicitud vuelve aquí directamente, sin pasar por el paso 5).
+  // Si el cuestionario no llegó no se sabe qué falta, y eso no le cierra el envío a nadie.
+  const obligatoriasQueFaltan = isSubmitted ? [] : obligatoriasSinContestar({
+    sets: questionSets, responses: Array.isArray(questions) ? {} : questions, persons: persons || [],
+    groupId: enrollmentGroupId, initiatorEmail: email?.primary_email, t,
+  });
+  const irAlCuestionario = () => {
+    const paso = STEP_CATALOG.findIndex(s => s.id === 'questions');
+    removeCompletedStep(paso);   // se abre para contestar, no con el candado puesto
+    setCurrentStep(paso);
+    window.scrollTo(0, 0);
+  };
+
   // Resolve a lookup ID to its human-readable label
   const resolveLabel = (list, id) => {
     const found = list.find(x => x.id === id);
@@ -666,6 +680,10 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
   // no tiene esa propiedad ⇒ la comprobación se hace, que es lo correcto.
   const handleSubmit = async (opciones) => {
     const yaVerificado = !!(opciones && opciones.yaVerificado === true);
+    if (obligatoriasQueFaltan.length) {
+      setErr(t('step5.required_missing', { n: obligatoriasQueFaltan.length }));
+      return;
+    }
     if (!consentGdpr)  { setErr(t('error.consent_required')); return; }
     if (!consentLegal) { setErr(t('error.consent_required')); return; }
 
@@ -1223,6 +1241,22 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
             </div>
 
           </div>
+
+          {obligatoriasQueFaltan.length > 0 && (
+            <div className="kis-card mt-3" role="alert" data-e2e="repaso-obligatorias">
+              <p className="field-error" style={{ fontSize: '0.92rem', marginTop: 0 }}>
+                {t('step7.required_missing')}
+              </p>
+              <ul>
+                {obligatoriasQueFaltan.map(f => (
+                  <li key={f.key}>{f.nombre ? `${f.pregunta} · ${f.nombre}` : f.pregunta}</li>
+                ))}
+              </ul>
+              <button type="button" className="btn-secondary-kis" data-e2e="ir-a-las-obligatorias" onClick={irAlCuestionario}>
+                {t('step7.required_go')}
+              </button>
+            </div>
+          )}
 
           {/* UX-1: el aviso de validación se muestra en la zona sticky superior (WizardPage). */}
 
