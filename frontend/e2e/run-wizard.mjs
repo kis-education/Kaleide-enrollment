@@ -5564,6 +5564,8 @@ async function caminoUnaObligatoriaSeContesta(page, base) {
     c.afirmar('el repaso dice cuáles faltan, de quién, y no la que no se ve',
       lista.length > 0 && lista.every(x => x.startsWith('Trae una muda de ropa · ')), JSON.stringify(lista))
     const hijos = lista.length
+    c.afirmar('la que lleva un «O» y un tope de edad se le hace a los dos hijos, también al que ya cumplió ese año',
+      hijos === 2, JSON.stringify(lista))
 
     await page.check('#consent_gdpr'); await page.check('#consent_legal')
     await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()

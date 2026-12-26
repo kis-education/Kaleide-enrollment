@@ -59,7 +59,7 @@ export default function QbSetRenderer({
 
   // Lo que se pinta y lo que decide si una pregunta se ve miran EXACTAMENTE lo mismo.
   const respuestasEfectivas = respuestasDeCadaCual({ sets, responses, persons, groupId });
-  const condCtx = contextoDeCondiciones(sets, initiatorEmail);
+  const condCtx = contextoDeCondiciones(sets, initiatorEmail, groupId);
 
   // ── DBG-SESSION (bug 2 caso C): por cada pregunta×persona, si meetsConditions la
   // muestra u oculta. En un useEffect (NO en render) para no hacer setState durante

@@ -98,19 +98,25 @@ export function respuestasDeCadaCual({ sets = [], responses: tecleadas, persons 
 // Map question_code → question_id, derivado de las preguntas recibidas. Lo
 // necesita meetsConditions para resolver las conditions PARENT_ANSWER (que
 // sólo traen parent_question_code) a la clave de respuesta `${id}__${personKey}`.
-export function codigosDePregunta(sets) {
-  const codeToId = {};
+// Con ella van las dos cosas que hacen falta para leer esa respuesta: las opciones, si se
+// contesta con casillas, y si la contesta la solicitud entera en vez de cada persona.
+function preguntasPorCodigo_(sets) {
+  const codeToId = {}, opcionesDe = {}, deLaSolicitud = {};
   sets.forEach(set => (set.items || []).forEach(item => {
     const q = item.question;
-    if (q && q.question_code) codeToId[q.question_code] = q.question_id;
+    if (!q || !q.question_code) return;
+    codeToId[q.question_code] = q.question_id;
+    if (controlDeLaPregunta(q) === 'checkboxes') opcionesDe[q.question_code] = q.options || [];
+    if (!repeatOverPersonType(q)) deLaSolicitud[q.question_code] = true;
   }));
-  return codeToId;
+  return { codeToId, opcionesDe, deLaSolicitud };
 }
 
 /** Con qué se evalúan las condiciones. Sin `initiatorEmail`, sale de la sesión del asistente. */
-export function contextoDeCondiciones(sets, initiatorEmail) {
+export function contextoDeCondiciones(sets, initiatorEmail, groupId) {
   return {
-    codeToId: codigosDePregunta(sets),
+    ...preguntasPorCodigo_(sets),
+    groupId,
     initiatorEmail: initiatorEmail != null ? initiatorEmail : readInitiatorEmail(),
   };
 }
@@ -276,7 +282,7 @@ function sePuedeContestar_(q) {
 export function obligatoriasSinContestar({ sets = [], responses, persons = [], groupId, initiatorEmail, t }) {
   const tr = typeof t === 'function' ? t : (s => s);
   const respuestasEfectivas = respuestasDeCadaCual({ sets, responses, persons, groupId }) || {};
-  const condCtx = contextoDeCondiciones(sets, initiatorEmail);
+  const condCtx = contextoDeCondiciones(sets, initiatorEmail, groupId);
   const applicants = persons.filter(p => p.person_type_id === 'applicant');
   const guardians  = persons.filter(p => p.person_type_id === 'guardian');
   const faltan = [];

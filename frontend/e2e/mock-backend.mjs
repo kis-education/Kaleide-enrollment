@@ -1,3 +1,4 @@
+import { anosCumplidos } from '../src/lib/fechaDeNacimiento.js'
 /**
  * mock-backend.mjs — el backend SIMULADO contra el que corre la batería del wizard.
  *
@@ -700,10 +701,13 @@ const obligatoria_ = (n, texto, conditions) => {
   const item = preguntaSuelta_(n, 'BOOLEAN', 'switch', texto, []);
   return { ...item, question: { ...item.question, is_required: true, audience_category_id: 'participant', conditions } };
 };
+const ANOS_DEL_MAYOR = anosCumplidos(applicant('x', 'x').date_of_birth);
 const CONJUNTO_CON_OBLIGATORIAS = {
   ...CONJUNTO_DE_TIPOS, set_id: 'set-e2e-obligatorias', set_code: 'E2E_OBLIGATORIAS', designation: 'Obligatorias (E2E)',
   items: [
-    obligatoria_('muda', 'Trae una muda de ropa', []),
+    // Un «O», y el tope de edad es la del mayor: solo se ve si se cuentan los años CUMPLIDOS.
+    obligatoria_('muda', 'Trae una muda de ropa', [{ kind: 'GROUP', operator: 'OR', members: [
+      [{ kind: 'AGE', operator: 'GTE', value: 99 }], [{ kind: 'AGE', operator: 'LTE', value: ANOS_DEL_MAYOR }]] }]),
     obligatoria_('invisible', 'Esta no la ve nadie', [{ kind: 'AGE', operator: 'GTE', value: 99 }]),
   ],
 };

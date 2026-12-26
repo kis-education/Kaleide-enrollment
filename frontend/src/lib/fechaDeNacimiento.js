@@ -20,3 +20,19 @@ export function fechaDeNacimientoImposible(valor, ahora, antesDeNacer = false) {
   if (dia > iso(antesDeNacer ? new Date(a, m + 10, d) : ahora)) return 'FUTURA';
   return dia < iso(new Date(a - 120, m, d)) ? 'IMPOSIBLE' : '';
 }
+
+/**
+ * Los años CUMPLIDOS, como los cuenta el KMS (`qb_computeAge_`): «entre 3 y 11» incluye a quien tiene
+ * once y medio, y el día del cumpleaños ya cuenta. `null` si no hay fecha que leer.
+ *
+ * @param {string} valor  `AAAA-MM-DD`, con o sin hora detrás
+ * @param {Date} [ahora]
+ * @returns {number|null}
+ */
+export function anosCumplidos(valor, ahora = new Date()) {
+  const f = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor || ''));
+  if (!f) return null;
+  const mes = ahora.getMonth() + 1 - Number(f[2]);
+  const antes = mes < 0 || (mes === 0 && ahora.getDate() < Number(f[3]));
+  return ahora.getFullYear() - Number(f[1]) - (antes ? 1 : 0);
+}

@@ -32,6 +32,7 @@ async function cargar(texto) {
   writeFileSync(join(raiz, 'package.json'), '{"type":"module"}')
   cpSync(join(SRC, 'shared/QbSetRenderer/conditions.js'), join(raiz, 'shared/QbSetRenderer/conditions.js'))
   cpSync(join(SRC, 'lib/respuestaGuardada.js'), join(raiz, 'lib/respuestaGuardada.js'))
+  cpSync(join(SRC, 'lib/fechaDeNacimiento.js'), join(raiz, 'lib/fechaDeNacimiento.js'))
   writeFileSync(join(raiz, PIEZAS), texto)
   return import(pathToFileURL(join(raiz, PIEZAS)).href)
 }
