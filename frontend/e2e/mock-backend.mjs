@@ -225,6 +225,15 @@ function lookupsSegunEscenario_(scenario) {
   };
 }
 
+/** Lo que manda el servidor cuando cada hijo tiene su reparto: `payers` es el del PRIMERO. */
+function repartoPorHijoDoble_() {
+  const de = (a, b) => [{ payer_person_id: FIXTURE.guardian1Id, split_percentage: a, is_primary: a >= b },
+    { payer_person_id: FIXTURE.guardian2Id, split_percentage: b, is_primary: b > a }]
+  return { payers: de(60, 40), per_participant: [
+    { applicant_person_id: FIXTURE.applicantId, payers: de(60, 40) },
+    { applicant_person_id: FIXTURE.applicant2Id, payers: de(20, 80) }] }
+}
+
 // ★ CLI 468 — EL PAQUETE DE FIRMA ES DE UN HIJO, no de la solicitud. La Carta y el Contrato
 // los genera el KMS POR EXPEDIENTE, así que dos hermanos admitidos tienen ficheros DISTINTOS;
 // servir los mismos para los dos dejaba al recorrido incapaz de notar que el segundo estaba
@@ -1177,7 +1186,8 @@ export function createDispatcher(scenario, record) {
       // lectura caída deja `billing_splits` vacío mientras `getSavedBillingSplits` —que es OTRA
       // llamada— sigue trayendo el 60/40 de verdad. Ése es el caso en que el paso 8 sembraba
       // 100/0 y ya no se dejaba corregir: el tutor firmaría un reparto que no es el pactado.
-      if (scenario.repartoDegradaEnLaHidratacion) {
+      if (scenario.repartoPorHijo) h.billing_splits = repartoPorHijoDoble_();
+      if (scenario.repartoDegradaEnLaHidratacion || scenario.repartoIlegible) {
         h.billing_splits = { payers: [], per_participant: [] };
       }
       // ⭐ `0º.septvicies` — el vínculo entre hermanos GUARDADO EN EL SENTIDO CONTRARIO
@@ -1717,8 +1727,11 @@ export function createDispatcher(scenario, record) {
     // ⭐ D121 — `scenario.repartoGuardado60_40` reproduce EL CASO REAL: el tutor A guardó
     // 60/40 y entra el tutor B. Sin la excepción de D121, a B se le monta UNA sola fila con
     // el 60 %, el editor le pinta «100 %» y la puerta no le deja pasar: ATASCADO.
-    getSavedBillingSplits: () => (scenario.sinSuscripcion
+    // `repartoPorHijo`: los tutores acordaron uno DISTINTO por hijo. `repartoIlegible`: el servidor
+    // no pudo leerlo y contesta vacío, que es lo que hace el `catch` de `enr_getSavedBillingSplits`.
+    getSavedBillingSplits: () => (scenario.sinSuscripcion || scenario.repartoIlegible
       ? { ok: true, payers: [], per_participant: [] }
+      : scenario.repartoPorHijo ? { ok: true, ...repartoPorHijoDoble_() }
       : (scenario.repartoGuardado60_40
         ? { ok: true, per_participant: [],
             payers: [{ payer_person_id: FIXTURE.guardian1Id, split_percentage: 60, is_primary: true },

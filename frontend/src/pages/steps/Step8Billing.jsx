@@ -8,10 +8,12 @@ import SplitEditor from '../../components/SplitEditor';
 import CabeceraDeSujeto from '../../shared/CabeceraDeSujeto';
 import CalendarioDePagos from '../../shared/CalendarioDePagos';
 import SelectorDeFormaDePago from '../../shared/SelectorDeFormaDePago';
+import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { signingIdentity_, isStepUpRequiredError } from './signingCommon';
 import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
 // DL-E70 — cuántos tutores tiene la solicitud, con la señal que SOBREVIVE al recorte de DL-E49 §2.
 import { hayMasDeUnTutor } from '../../lib/tutoresDeLaSolicitud';
+import { traeAlgunReparto, elRepartoEsPorHijo, repartoSinConocer } from '../../lib/repartoGuardado';
 import * as log from '../../logger';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
 
@@ -43,7 +45,7 @@ import { importeLegible } from '../../utils/dinero'; // v1177: EL único formate
  * `enr.getSavedBillingSplits`— no podía corregir la siembra, y el tutor **firmaría un reparto
  * distinto del pactado**.
  *
- * ⛔ **UN SOLO CRITERIO, consumido por los TRES sitios** que lo necesitan: la lectura, la
+ * ⛔ **UN SOLO CRITERIO (`traeAlgunReparto`, `lib/repartoGuardado.js`), consumido por los TRES sitios** que lo necesitan: la lectura, la
  * siembra y la revalidación. Escribirlo tres veces es exactamente cómo divergen — y aquí la
  * divergencia se paga con el reparto que una familia firma.
  *
@@ -51,9 +53,6 @@ import { importeLegible } from '../../utils/dinero'; // v1177: EL único formate
  * deslizador seguía en 100). Además de la guardia, **la lectura trataba una sección vacía como
  * «ya lo tengo» y retornaba sin pedir nada** ⇒ nunca llegaba a existir el 60/40 que corregir.
  */
-const traeAlgunReparto_ = (src) => !!(src && (
-  ((src.payers || []).length > 0) || ((src.per_participant || []).length > 0)
-));
 
 export default function Step8Billing({ onAdvance, onBack, signingToken, resumeToken, signerCtx, savedSplits: savedSplitsProp, locked, onUnlock }) {
   const { t, i18n } = useTranslation();
@@ -139,6 +138,9 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
   // Reparto YA GUARDADO leído del server (null = aún cargando) — SOLO alimenta la
   // siembra inicial; jamás pisa un formulario ya existente en el contexto.
   const [savedSplits, setSavedSplits] = useState(null);
+  // Cada pulsación de «Volver a intentarlo» vuelve a pedir lo que no llegó.
+  const [intentoReparto, setIntentoReparto] = useState(0);
+  const [intentoPresupuesto, setIntentoPresupuesto] = useState(0);
 
   // ── DL-080-A · PRESUPUESTO del borrador + elección de modalidad ──────────────
   // El presupuesto sale SIEMPRE del motor del KMS (un solo lector). Este componente
@@ -183,6 +185,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
     gasCall('getSubscriptionBudget', signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail }))
       .then(res => {
         if (!alive) return;
+        setBudgetErr('');
         setBudget((res && typeof res === 'object') ? res : { subscriptions: [], modalities_available: false });
       })
       .catch(e => {
@@ -193,7 +196,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
         setBudget({ subscriptions: [], modalities_available: false });
       });
     return () => { alive = false; };
-  }, [resumeToken, signingToken, recoveryNonce, recoveredEmail]); // eslint-disable-line
+  }, [resumeToken, signingToken, recoveryNonce, recoveredEmail, intentoPresupuesto]); // eslint-disable-line
 
   // MONEY: no se finge éxito ni se pintan números falsos — se espera la respuesta del
   // motor y se repinta con SUS céntimos. El fallo deja alerta PERSISTENTE (solo la
@@ -250,7 +253,9 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
       });
       applicants.forEach(a => { const k = a.person_id || a._uid; map[k] = seedPayers(perChildSaved[String(k)]); });
     }
-    return { payers: seeded, perChild: false, childSplits: map };
+    // Con repartos DISTINTOS por hijo se abre el modo por hijo: enseñar el del primero para todos
+    // haría que continuar pisara el de los demás.
+    return { payers: seeded, perChild: applicants.length > 1 && elRepartoEsPorHijo(src), childSplits: map };
   };
 
   // DL-B §1 VERBATIM: el reparto guardado YA viene en la hidratación consolidada
@@ -266,7 +271,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
     // `0º.quadragies.ter` — SOLO si trae ALGO. Con la sección vacía se cae al fetch de abajo,
     // que es el único que puede traer el reparto de verdad. Antes se retornaba aquí y el 60/40
     // no llegaba a existir.
-    if (savedSplitsProp && typeof savedSplitsProp === 'object' && traeAlgunReparto_(savedSplitsProp)) {
+    if (savedSplitsProp && typeof savedSplitsProp === 'object' && traeAlgunReparto(savedSplitsProp)) {
       setSavedSplits({
         payers:          savedSplitsProp.payers || [],
         per_participant: savedSplitsProp.per_participant || [],
@@ -293,7 +298,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
         if (alive) setSavedSplits({ payers: [], per_participant: [] });
       });
     return () => { alive = false; };
-  }, [signingToken, resumeToken, recoveryNonce, recoveredEmail]); // eslint-disable-line
+  }, [signingToken, resumeToken, recoveryNonce, recoveredEmail, intentoReparto]); // eslint-disable-line
 
   // Siembra INMEDIATA del formulario al CONTEXTO (VIEWER-UX, queja Diego: "sigue sin
   // hacer guardado optimista en el paso 8-9 […] clic → spinner"): el paso pinta
@@ -318,7 +323,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
       applicants: applicants.length,
       payers:     seed.payers.map(p => ({ key: p.key, pid8: log.sid(p.payer_person_id), split: p.split })),
     });
-    updateSigningForm('billing', prev => prev || { ...seed, touched: false, seededFromServer: traeAlgunReparto_(src) });
+    updateSigningForm('billing', prev => prev || { ...seed, touched: false, seededFromServer: traeAlgunReparto(src) });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guardians.length, applicants.length, guardianPersonId, savedSplits, form]);
 
@@ -327,7 +332,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
   // re-siembra con el dato del server. Si tocó, su valor manda — el server no lo pisa.
   useEffect(() => {
     if (!savedSplits) return;
-    if (!traeAlgunReparto_(savedSplits)) return;
+    if (!traeAlgunReparto(savedSplits)) return;
     updateSigningForm('billing', f => {
       if (!f || f.touched || f.seededFromServer) return f; // el usuario (o el server) ya manda
       log.info('[DBG billing] revalidación silenciosa — re-siembra desde server');
@@ -343,6 +348,21 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
   const setChildSplit = (key, next) => updateSigningForm('billing', f => ({
     ...(f || { payers: [], perChild: true }), childSplits: { ...((f && f.childSplits) || {}), [key]: next }, touched: true,
   }));
+
+  // Ya hay un reparto acordado (el candado o el hito lo dicen) y esta pantalla no lo tiene.
+  const consta = !!locked || !!(signerCtx && signerCtx.steps && signerCtx.steps.billing_confirmed);
+  const sinConocer = repartoSinConocer({ consta, variosPagadores: payers.length > 1, form });
+  const buscandoReparto = sinConocer && savedSplits === null;
+  const avisoReparto = {
+    faltan: sinConocer && savedSplits !== null,
+    pidiendo: false,
+    reintentar: () => { setSavedSplits(null); setIntentoReparto(n => n + 1); },
+  };
+  const avisoPresupuesto = {
+    faltan: !!budgetErr,
+    pidiendo: budget === null,
+    reintentar: () => { setBudget(null); setIntentoPresupuesto(n => n + 1); },
+  };
 
   const childKey = (a) => a.person_id || a._uid;
   // Solo ofrecemos "personalizar por hijo" cuando tiene sentido: ≥2 hijos y ≥2 tutores.
@@ -412,6 +432,8 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
     // hasta que la configuración se arregle — ⛔ SIN botón de reintentar (PASO 1: los fallos no
     // se pueden acreditar como transitorios).
     if (hayPresupuestoNoCalculable) { setErr(t('signing.billing.budget.not_calculable_blocks')); return; }
+    // Lo que hay en pantalla es el valor de partida: guardarlo pisaría el reparto acordado.
+    if (sinConocer) { setErr(t('signing.billing.split.unknown_blocks')); return; }
     const v = validate();
     if (v) { setErr(v); return; }
     setErr('');
@@ -426,6 +448,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
       per_participant_n: body.per_participant && body.per_participant.length,
     });
     const baselineSnapshot = { payers, perChild, childSplits };
+    updateSigningForm('billing', f => ({ ...(f || baselineSnapshot), enviado: true }));
     enqueueSave(() => gasCall('saveBillingInfo', body)
       .then(res => {
         // Baseline tras save OK (espejo de markStepSaved de los pasos 1-7).
@@ -444,6 +467,13 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
 
   return (
     <div className="kis-card">
+      {/* Fuera del `<fieldset>` de StepShell: con el paso bloqueado, el botón tiene que seguir vivo. */}
+      <div data-testid="paso8-presupuesto-no-llego">
+        <AvisoListasNoCargadas listas={avisoPresupuesto} texto={budgetErr} />
+      </div>
+      <div data-testid="paso8-reparto-no-llego">
+        <AvisoListasNoCargadas listas={avisoReparto} texto={t('signing.billing.split.unknown')} />
+      </div>
       <StepShell
         title={t(stepLabelKey('s_billing'))}
         subtitle={t('signing.billing.subtitle')}
@@ -470,11 +500,6 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
           <p style={{ color: 'var(--muted)', fontSize: '0.84rem', marginTop: 8 }}>
             {t('signing.billing.budget.loading')}
           </p>
-        )}
-        {budgetErr && (
-          <div className="alert alert-warning" role="alert" style={{ fontSize: '0.84rem', marginTop: 8 }}>
-            {budgetErr}
-          </div>
         )}
         {/* ⭐ EL PASO 8 AL DÍA (2026-08-27) — DECIR POR QUÉ NO HAY NADA QUE ELEGIR.
             MEDIDO ese día: el presupuesto devolvía CERO suscripciones porque NINGÚN
@@ -584,6 +609,13 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
           </div>
         ))}
 
+        {buscandoReparto && (
+          <p data-testid="paso8-buscando-reparto" style={{ color: 'var(--muted)', fontSize: '0.84rem', marginTop: 8 }}>
+            {t('signing.billing.split.loading')}
+          </p>
+        )}
+        {/* Bloqueado y sin conocer lo acordado no se pinta ninguno: sería enseñar uno inventado. */}
+        {!(sinConocer && locked) && (
         <div style={{ marginTop: 8 }}>
           <h3 style={{ color: 'var(--teal-dk)', fontWeight: 700, fontSize: '0.98rem', marginBottom: 4 }}>
             {t('signing.billing.split.title')}
@@ -633,6 +665,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
             </div>
           ))}
         </div>
+        )}
       </StepShell>
     </div>
   );

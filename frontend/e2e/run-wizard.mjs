@@ -814,6 +814,12 @@ function startServer() {
         // que es el servidor CONTESTANDO y se clasifica por otra rama). Contador: al destruir
         // el socket Chromium reintenta la petición por debajo, así que se usa 99 (matar TODOS)
         // para garantizar que el `fetch` acaba rechazando con `transporte:true`.
+        if (scenario.presupuestoCorto > 0 && payload && payload.action === 'getSubscriptionBudget') {
+          scenario.presupuestoCorto -= 1
+          record({ action: payload.action, payload, cortada: true })
+          try { req.socket.destroy() } catch { /* ya cerrado */ }
+          return
+        }
         if (scenario.envioCodigoCorto > 0 && payload && payload.action === 'sendVerificationCode') {
           scenario.envioCodigoCorto -= 1
           record({ action: payload.action, payload, cortada: true })
@@ -12850,7 +12856,7 @@ async function caminoRepartoNoSeSiembraDeVacio(page, base) {
     // ── ⛔ ¿ESTOY MIDIENDO LO QUE DIGO MEDIR? ─────────────────────────────────────
     const FUENTES = [
       ['frontend/src/pages/steps/Step8Billing.jsx', /seededFromServer/],
-      ['frontend/src/pages/steps/Step8Billing.jsx', /traeAlgunReparto_/],
+      ['frontend/src/pages/steps/Step8Billing.jsx', /traeAlgunReparto/],
     ]
     const ausentes = []
     for (const [rel, re] of FUENTES) {
@@ -13091,6 +13097,128 @@ async function caminoRepartoSeDesbloqueaAdrede(page, base) {
     scenario.repartoGuardado60_40 = false
     scenario.aterrizarEnGdpr = false
     scenario.tutorUnico = false
+  }
+  return c
+}
+
+/**
+ * EL REPARTO POR HIJO NO SE PISA, Y EL QUE NO SE PUDO LEER SE DICE (drenaje `:38` v2844).
+ *
+ * El servidor guarda y devuelve un reparto por hijo, pero el paso 8 volvía siempre al modo «uno para
+ * todos» con el del PRIMERO ⇒ el otro tutor veía un reparto que no es el acordado y continuar lo
+ * escribía sobre todos los hijos. Es dinero y se firma.
+ */
+async function caminoRepartoPorHijoNoSePisa(page, base) {
+  const c = new Camino('reparto-por-hijo-no-se-pisa')
+  scenario.stage = 'firma'
+  scenario.aterrizarEnGdpr = true
+  scenario.repartoPorHijo = true
+
+  const volverAlPaso8 = async () => {
+    const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+    if (!atras) return false
+    await atras.click()
+    await page.waitForSelector('[data-testid="paso8-desglose"]', { timeout: 15000 }).catch(() => null)
+    await page.waitForTimeout(LATENCY + 500)
+    return (await dondeEstoy(page)) === 7
+  }
+  const valores = () => page.$$eval('input[type="range"]', ns => ns.map(n => Number(n.value)))
+  // Página nueva de verdad: el formulario del paso vive en memoria y sobrevive a un cambio de `#`.
+  const recargar = async (marca) => {
+    await page.goto(base + `/?e2e=${marca}#/`, { waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(300)
+  }
+  const desbloquear = async () => {
+    const b = await page.$(BTN_EDITAR)
+    if (b) await b.click()
+    const si = await page.waitForSelector('[data-testid="confirm-dialog-accept"]', { timeout: 4000 }).catch(() => null)
+    if (si) await si.click()
+    await page.waitForTimeout(400)
+    return !!si
+  }
+  const continuar = async () => {
+    await page.locator('.kis-card button.btn-primary-kis').last().click()
+    await page.waitForTimeout(600)
+  }
+
+  try {
+    // ── FASE A · cada hijo tiene el suyo ─────────────────────────────────────────────
+    if (!await entrarPorElEnlace(c, page, base, { nOverride: FIXTURE.emailId2 })) return c
+    await page.waitForTimeout(LATENCY + 1200)
+    const pantalla = await page.evaluate(sondaPantalla)
+    c.evidencia.elementos = pantalla.pasos + pantalla.campos + pantalla.tarjetas
+    if (!c.afirmar('ANCLA · el segundo tutor vuelve al paso 8', await volverAlPaso8(),
+      `el stepper marca el índice ${await dondeEstoy(page)} (se esperaba 7)`)) return c
+
+    const v = (await valores()).sort((a, b) => a - b)
+    const marcado = await page.$eval('#perChildToggle', n => n.checked).catch(() => null)
+    c.afirmar('(1) se enseña UN reparto por hijo, con lo acordado para cada uno',
+      marcado === true && v.length === 2 && [[20, 60], [40, 80]].some(x => x.join() === v.join()),
+      `«personalizar por hijo»=${marcado} y los deslizadores valen [${v}]: el otro tutor ve un reparto que no es el acordado`)
+
+    if (!c.afirmar('ANCLA · se puede desbloquear', await desbloquear(), 'no salió la pregunta de desbloquear')) return c
+    const antes = llamadas('saveBillingInfo').length
+    await continuar()
+    await page.waitForTimeout(LATENCY + 600)
+    const envios = llamadas('saveBillingInfo')
+    const cuerpo = (envios[envios.length - 1] || {}).payload || {}
+    const deG1 = (cuerpo.per_participant || []).map(h =>
+      ((h.payers || []).find(p => p.payer_person_id === FIXTURE.guardian1Id) || {}).split_percentage).sort((a, b) => a - b)
+    c.afirmar('(2) continuar guarda el de CADA hijo, no uno para todos',
+      envios.length === antes + 1 && !cuerpo.payers && deG1.join() === '20,60',
+      `se mandaron ${envios.length - antes} guardado(s); payers=${JSON.stringify(cuerpo.payers)} y al primer tutor [${deG1}]: ` +
+      'el reparto de un hijo se escribiría sobre el de su hermano')
+
+    // ── FASE B · hay uno acordado y no se pudo leer ──────────────────────────────────
+    await esperarSilencioDeRed(15000, 1200)
+    scenario.repartoIlegible = true
+    await recargar('dos')
+    if (!await entrarPorElEnlace(c, page, base, { nOverride: FIXTURE.emailId2 })) return c
+    await page.waitForTimeout(LATENCY + 1200)
+    if (!c.afirmar('ANCLA · de nuevo en el paso 8', await volverAlPaso8(), `índice ${await dondeEstoy(page)}`)) return c
+    const AVISO = '[data-testid="paso8-reparto-no-llego"] [data-e2e="listas-no-cargadas"]'
+    c.afirmar('(3) si lo acordado no se pudo leer, se dice y no se pinta otro en su lugar',
+      !!(await page.$(AVISO)) && (await valores()).length === 0,
+      `aviso=${!!(await page.$(AVISO))} deslizadores=[${await valores()}]: el tutor leería como acordado un 100/0 inventado`)
+
+    await desbloquear()
+    const antesB = llamadas('saveBillingInfo').length
+    await continuar()
+    c.afirmar('(4) y continuar NO guarda encima ese valor de partida',
+      llamadas('saveBillingInfo').length === antesB && (await dondeEstoy(page)) === 7,
+      `guardados=${llamadas('saveBillingInfo').length - antesB} paso=${await dondeEstoy(page)}: se pisaría el reparto acordado`)
+
+    scenario.repartoIlegible = false
+    const otra = await page.$('[data-testid="paso8-reparto-no-llego"] [data-e2e="listas-reintentar"]')
+    if (otra) await otra.click()
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('(5) «Volver a intentarlo» trae el acordado y retira el aviso',
+      !!otra && !(await page.$(AVISO)) && (await valores()).length === 2,
+      `botón=${!!otra} aviso=${!!(await page.$(AVISO))} deslizadores=[${await valores()}]`)
+
+    // ── FASE C · el presupuesto que no llega se puede volver a pedir ─────────────────
+    await esperarSilencioDeRed(15000, 1200)
+    await recargar('tres')
+    c.esperarErrorConsola(/getSubscriptionBudget/, 'la fase C mata a propósito la lectura del presupuesto')
+    if (!await entrarPorElEnlace(c, page, base, { nOverride: FIXTURE.emailId2 })) return c
+    await page.waitForTimeout(LATENCY + 1200)
+    scenario.presupuestoCorto = 99
+    await volverAlPaso8()
+    const PRES = '[data-testid="paso8-presupuesto-no-llego"]'
+    await page.waitForSelector(PRES + ' [data-e2e="listas-no-cargadas"]', { timeout: 15000 }).catch(() => null)
+    const boton = await page.$(PRES + ' [data-e2e="listas-reintentar"]')
+    const vivo = boton ? await boton.evaluate(n => !n.matches(':disabled')) : false
+    scenario.presupuestoCorto = 0
+    if (boton) await boton.click()
+    await page.waitForSelector('[data-testid="paso8-desglose"]', { timeout: 15000 }).catch(() => null)
+    c.afirmar('(6) el presupuesto que no llegó se puede volver a pedir, también con el paso bloqueado',
+      vivo && !!(await page.$('[data-testid="paso8-desglose"]')) && !(await page.$(PRES + ' [data-e2e="listas-no-cargadas"]')),
+      `botón vivo=${vivo} desglose=${!!(await page.$('[data-testid="paso8-desglose"]'))}`)
+  } finally {
+    scenario.repartoPorHijo = false
+    scenario.repartoIlegible = false
+    scenario.presupuestoCorto = 0
+    scenario.aterrizarEnGdpr = false
   }
   return c
 }
@@ -13415,6 +13543,8 @@ const CAMINOS = [
   // y avisa al otro tutor. Con un solo tutor no cambia nada.
   { nombre: 'reparto-se-desbloquea-adrede', fn: caminoRepartoSeDesbloqueaAdrede,
     minLlamadas: 1, minElementos: 5 },
+  // Un reparto distinto por hijo se enseña y se guarda por hijo; el que no se pudo leer se dice.
+  { nombre: 'reparto-por-hijo-no-se-pisa', fn: caminoRepartoPorHijoNoSePisa, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-sin-nada-que-elegir', fn: caminoPaso8SinNadaQueElegir, minLlamadas: 1, minElementos: 5 },
   { nombre: 'paso8-presupuesto-no-calculable', fn: caminoPaso8PresupuestoNoCalculable,
     minLlamadas: 2, minElementos: 5 },
