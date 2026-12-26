@@ -11525,6 +11525,84 @@ async function caminoAvisoDeVinculoSeñalaDondeEs(page, base) {
 }
 
 /**
+ * EL SEGUNDO TUTOR SIN CUSTODIA NI RECOGIDA PUEDE SEGUIR (drenaje v2840). «Cada alumno necesita un tutor con
+ * custodia o recogida» se juzgaba con lo que se ve, y el vínculo del OTRO tutor no viaja (DL-E49 §2): quien no
+ * tenía ninguna de las dos se quedaba en el paso 3, y para salir tenía que declarar una custodia falsa.
+ * La segunda mitad afirma lo que NO se afloja: con un solo tutor, se sigue exigiendo.
+ */
+async function caminoSegundoTutorSinCustodia(page, base) {
+  const c = new Camino('segundo-tutor-sin-custodia')
+  /** Tipo a todos los vínculos, y ninguna casilla de custodia ni recogida marcada. */
+  const dejarSinCustodia = async () => {
+    const selects = await page.$$('.kis-card select.form-select-sm')
+    for (const sel of selects) {
+      const valores = await sel.$$eval('option', (os) => os.map(o => o.value).filter(Boolean))
+      if (!valores.length) return 0
+      await sel.selectOption(valores[0])
+    }
+    const casillas = await page.$$('input[id^="custodial_"], input[id^="pickup_"]')
+    for (const x of casillas) if (await x.isChecked()) await x.uncheck()
+    await page.waitForTimeout(150)
+    return casillas.length
+  }
+  const leer = () => page.evaluate(() => {
+    const aviso = document.querySelector('[data-testid="aviso-custodia"]')
+    const seguir = [...document.querySelectorAll('button.btn-primary-kis')].filter(b => /Continuar|Continue/.test(b.textContent || ''))
+    return { aviso: aviso ? aviso.innerText : null, rojo: !!aviso && aviso.classList.contains('field-error'),
+      botones: seguir.length, apagados: seguir.filter(b => b.disabled).length }
+  })
+  try {
+    scenario.stage = 'hasta_preguntas'
+    if (!await entrarPorElEnlace(c, page, base, { nOverride: FIXTURE.emailId2 })) return c
+    c.evidencia.elementos = (await page.evaluate(sondaPantalla)).pasos
+    if (!await irAVinculos(c, page)) return c
+    if (!c.afirmar('(1) hay vínculos del segundo tutor que desmarcar', await dejarSinCustodia() >= 2,
+      'el paso no pintó ninguna casilla de custodia: no se está midiendo nada')) return c
+    const dos = await leer()
+    c.afirmar('(2) se dice, sin ponerlo en rojo ni cerrar el paso',
+      !!dos.aviso && !dos.rojo && dos.botones > 0 && dos.apagados === 0, JSON.stringify(dos))
+    const antes = calls.length
+    if (!await continuar(c, page, 3, 'paso 3 → 4 del segundo tutor sin custodia')) return c
+    const t0 = Date.now()
+    const guardados = () => llamadas('saveStep').filter(g => (g.payload || {}).step === 'relations')
+    while (!guardados().length && Date.now() - t0 < LATENCY + 3000) await page.waitForTimeout(200)
+    const filas = guardados().length ? guardados().pop().payload.payload || [] : []
+    c.evidencia.llamadas = calls.length - antes
+    c.afirmar('(3) y lo que sale dice la verdad: ni custodia ni recogida',
+      filas.length > 0 && filas.every(f => !f.is_custodial && !f.is_pick_up_authorized), JSON.stringify(filas).slice(0, 300))
+
+    scenario.tutorUnico = true
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    if (!await irAVinculos(c, page)) return c
+    await dejarSinCustodia()
+    const uno = await leer()
+    c.afirmar('(4) con un solo tutor se sigue exigiendo: en rojo y sin poder continuar',
+      uno.rojo && uno.botones > 0 && uno.apagados === uno.botones, JSON.stringify(uno))
+  } finally { scenario.tutorUnico = false }
+  return c
+}
+
+/** EL RESUMEN SE LEE: el paso 7 enseñaba las fechas y los países como se guardan (`1985-05-05`, `ES`). */
+async function caminoElResumenSeLee(page, base) {
+  const c = new Camino('el-resumen-se-lee')
+  scenario.stage = 'lista_para_enviar'
+  if (!await entrarPorElEnlace(c, page, base)) return c
+  await page.waitForTimeout(LATENCY + 700)
+  if (!c.afirmar('se aterriza en Revisión', (await dondeEstoy(page)) === 6, `índice ${await dondeEstoy(page)}`)) return c
+  await page.waitForFunction(() => document.body.innerText.includes('España (E2E)'), null, { timeout: 8000 }).catch(() => {})
+  const visto = await page.evaluate(() => document.body.innerText)
+  c.evidencia.elementos = visto.split('\n').length
+  // El valor que va debajo de «País»: «ES» a secas también es el botón de idioma de la cabecera.
+  const lineas = visto.split('\n').map(l => l.trim())
+  const pais = lineas[lineas.findIndex(l => /^(País|Country)$/.test(l)) + 1]
+  c.afirmar('(1) el país se dice por su nombre', pais === 'España (E2E)', `sale «${pais}»`)
+  const crudas = visto.match(/\b\d{4}-\d{2}-\d{2}\b/g) || []
+  c.afirmar('(2) y ninguna fecha sale en la forma en que se guarda', visto.includes('1985') && !crudas.length,
+    crudas.join(', ') || 'no está la fecha de nacimiento')
+  return c
+}
+
+/**
  * Lleva al paso de Vínculos (índice 2) desde donde sea que haya aterrizado, y lo
  * desbloquea. Mismo bucle y mismo botón que `caminoAvisoDeVinculoSeñalaDondeEs` — no se
  * inventa navegación nueva.
@@ -13413,6 +13491,8 @@ const CAMINOS = [
   // (sin ellos, el escritor lo descarta EN SILENCIO y la corrección se pierde).
   { nombre: 'editar-vinculo-guardado', fn: caminoEditarVinculoGuardado,
     minLlamadas: 1, minElementos: 11 },
+  { nombre: 'segundo-tutor-sin-custodia', fn: caminoSegundoTutorSinCustodia, minLlamadas: 1, minElementos: 2 },
+  { nombre: 'el-resumen-se-lee', fn: caminoElResumenSeLee, minLlamadas: 1, minElementos: 11 },
   { nombre: 'aviso-de-vinculo-señala-donde-es', fn: caminoAvisoDeVinculoSeñalaDondeEs,
     minLlamadas: 0, minElementos: 11 },
   // DL-E49 §4/§9 — la familia AVISA al tutor que acaba de declarar (pedido por Diego).

@@ -414,6 +414,8 @@
   "doc.view_opening": "Opening…",
   "doc.view_ready": "Your file is ready.",
   "doc.view_open": "Tap to open it",
+  "step3.custodia_del_otro_tutor": "you haven't said that you have custody or pick-up authorisation. If that's right, you can continue: it is enough that another guardian in the application has it, and they declare it in their own part.",
+  "error.recaptcha_no_disponible": "We couldn't load Google's security check, and nothing can be sent without it. It is usually an ad blocker or the connection: turn it off for this page or try another network, then try again. You haven't lost anything.",
   "error.custodial_required": "At least one guardian must have custodial or pick-up authorization.",
   "locked.message": "This section is saved and locked.",
   "locked.edit": "Edit",

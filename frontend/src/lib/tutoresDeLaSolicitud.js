@@ -39,3 +39,19 @@ export function cuantosTutores(stepData, personasVisibles) {
 export function hayMasDeUnTutor(stepData, personasVisibles) {
   return cuantosTutores(stepData, personasVisibles) > 1;
 }
+
+/**
+ * `true` si la solicitud tiene algún tutor que ESTA pantalla no puede ver (el recorte de DL-E49 §2).
+ * Lo que dependa de lo que ese otro tutor declaró no se puede exigir ni negar desde aquí.
+ *
+ * Son dos señales porque el número del servidor es de cuando se cargó la solicitud: si quien mira añade
+ * después un tutor, la cuenta sola lo confundiría con el que no se ve. `otrosPagadores` nombra a los no
+ * visibles por su identificador.
+ */
+export function hayTutoresQueNoVeo(stepData, personasVisibles) {
+  const visibles = (personasVisibles || []).filter(p => p && p.person_type_id === 'guardian');
+  const ids = new Set(visibles.map(p => p.person_id).filter(Boolean));
+  const otros = (stepData && Array.isArray(stepData.otrosPagadores)) ? stepData.otrosPagadores : [];
+  return otros.some(o => o && o.person_id && !ids.has(o.person_id))
+    || cuantosTutores(stepData, personasVisibles) > visibles.length;
+}

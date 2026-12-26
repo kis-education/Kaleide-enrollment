@@ -387,6 +387,8 @@
   "placeholder.country_code": "p.ej. ES",
   "yes": "Sí",
   "no": "No",
+  "step3.custodia_del_otro_tutor": "no has marcado que tengas la custodia ni autorización de recogida. Si es así, puedes continuar: basta con que la tenga otro tutor de la solicitud, que lo declara en su parte.",
+  "error.recaptcha_no_disponible": "No hemos podido cargar la comprobación de seguridad de Google, y sin ella no se puede enviar. Suele ser un bloqueador de anuncios o la conexión: desactívalo para esta página o prueba con otra red, y vuelve a intentarlo. No has perdido nada.",
   "error.custodial_required": "Al menos un tutor debe tener autorización de custodia o recogida.",
   "locked.message": "Esta sección está guardada y bloqueada.",
   "locked.edit": "Editar",

@@ -18,6 +18,8 @@ import { formatReadOnlyValue } from '../../shared/QbSetRenderer';
 import { obligatoriasSinContestar } from '../../shared/QbSetRenderer/piezas';
 import { CONSENT_TEXTS } from '../../consentTexts';
 import * as log from '../../logger';
+import { tokenDeRecaptcha } from '../../lib/recaptcha';
+import { COUNTRIES } from '../../constants/countries';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
 
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
@@ -507,18 +509,6 @@ function Chip({ children, color }) {
   );
 }
 
-// ─── reCAPTCHA ────────────────────────────────────────────────────────────────
-
-function loadRecaptcha(siteKey) {
-  return new Promise(resolve => {
-    if (window.grecaptcha) { resolve(window.grecaptcha); return; }
-    const s = document.createElement('script');
-    s.src = `https://www.google.com/recaptcha/api.js?render=${siteKey}`;
-    s.onload = () => window.grecaptcha.ready(() => resolve(window.grecaptcha));
-    document.head.appendChild(s);
-  });
-}
-
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSigning }) {
@@ -580,7 +570,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
   // correo con el catálogo del KMS ANTES de caer al traductor legado.
   const [lookups, setLookups] = useState({
     relationTypes: [], allergies: [], dietary: [], medical: [],
-    typesOfIDs: [], phoneNrTypes: [], emailTypes: [],
+    typesOfIDs: [], phoneNrTypes: [], emailTypes: [], countries: [],
   });
   // Question sets — to resolve qid → question text
   const [questionSets, setQuestionSets] = useState([]);
@@ -596,6 +586,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         typesOfIDs:    data.typesOfIDs    || [],
         phoneNrTypes:  data.phoneNrTypes  || [],
         emailTypes:    data.emailTypes    || [],
+        countries:     data.countries     || [],
       }))
       .catch(() => {});
     // WIZARD-UX: cached question catalog shared with Step5 (keyed by language).
@@ -650,6 +641,15 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     const enCatalogo = (catalogo || []).find(c => c.code === valor);
     if (enCatalogo) return enCatalogo.designation;
     return legacyTranslate(valor, t);
+  };
+
+  // Los países y las fechas se dicen como en los pasos donde se rellenaron, no con su código («ES») ni en
+  // la forma en que se guardan («2019-03-04»). Lo que no casa con ninguna lista sale tal cual.
+  const paisLegible = (codigo) => {
+    if (!codigo) return '';
+    const delColegio = lookups.countries.find(c => c.code === codigo);
+    const deCasa = COUNTRIES.find(c => c.value === codigo);
+    return (delColegio && delColegio.designation) || (deCasa && deCasa.label) || codigo;
   };
 
   // ─── Submit logic ──────────────────────────────────────────────────────────
@@ -711,8 +711,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         catch (_) { /* errors already toasted */ }
       }
       if (RECAPTCHA_SITE_KEY) {
-        const rc = await loadRecaptcha(RECAPTCHA_SITE_KEY);
-        const token = await rc.execute(RECAPTCHA_SITE_KEY, { action: 'submit' });
+        const token = await tokenDeRecaptcha(RECAPTCHA_SITE_KEY, 'submit');
         const rcResult = await gasCall('verifyRecaptcha', { token });
         if (!rcResult.pass) {
           setErr(t('error.recaptcha_failed'));
@@ -721,7 +720,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         }
       }
     } catch (e) {
-      setErr(e.message);
+      setErr(e.code === 'RECAPTCHA_NO_DISPONIBLE' ? t('error.recaptcha_no_disponible') : e.message);
       setSubmitting(false);
       return;
     }
@@ -807,9 +806,9 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         <DataRow label={t('field.first_name')}    value={g.first_name} />
         <DataRow label={t('field.middle_name')}   value={g.middle_name} />
         <DataRow label={t('field.last_name')}     value={g.last_name} />
-        <DataRow label={t('field.date_of_birth')} value={g.date_of_birth} />
+        <DataRow label={t('field.date_of_birth')} value={fechaLegible(g.date_of_birth, i18n.language)} />
         <DataRow label={t('field.place_of_birth')}value={g.place_of_birth} />
-        <DataRow label={t('field.nationality')}   value={g.nationalities?.[0]?.country_id} />
+        <DataRow label={t('field.nationality')}   value={paisLegible(g.nationalities?.[0]?.country_id)} />
         {g.ids?.[0] && (
           <DataRow label={t('field.id_number')} value={`${resolverTipoConCatalogo_(g.ids[0].id_type_id, lookups.typesOfIDs, translateIdType)}: ${g.ids[0].id_number}`} />
         )}
@@ -818,7 +817,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         <DataRow label={t('field.city')}           value={g.address?.city} />
         <DataRow label={t('field.province')}       value={g.address?.province} />
         <DataRow label={t('field.zip')}            value={g.address?.zip} />
-        <DataRow label={t('field.country')}        value={g.address?.country_id} />
+        <DataRow label={t('field.country')}        value={paisLegible(g.address?.country_id)} />
 
         {(g.emails || []).map((e, ei) => {
           const addr = e.email_address || e.value || '';
@@ -871,12 +870,12 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         <DataRow label={t('field.first_name')}    value={a.first_name} />
         <DataRow label={t('field.middle_name')}   value={a.middle_name} />
         <DataRow label={t('field.last_name')}     value={a.last_name} />
-        <DataRow label={t('field.date_of_birth')} value={a.date_of_birth} />
+        <DataRow label={t('field.date_of_birth')} value={fechaLegible(a.date_of_birth, i18n.language)} />
         <DataRow label={t('field.place_of_birth')}value={a.place_of_birth} />
         <DataRow label={t('field.gender')}        value={translateGender(a.gender, t)} />
-        <DataRow label={t('field.nationality')}   value={a.nationalities?.[0]?.country_id} />
+        <DataRow label={t('field.nationality')}   value={paisLegible(a.nationalities?.[0]?.country_id)} />
         <DataRow label={t('field.mother_tongue')} value={a.mother_tongue} />
-        <DataRow label={t('field.start_date')}    value={email?.desired_start_date} />
+        <DataRow label={t('field.start_date')}    value={fechaLegible(email?.desired_start_date, i18n.language)} />
         {(a.previous_schools || []).map((s, si) => (
           <div key={si} style={{ padding: '8px 0 4px', borderBottom: '1px solid var(--bg)' }}>
             <div style={{ display: 'flex', gap: 12, fontSize: '0.88rem' }}>
@@ -891,7 +890,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                   {s.from_year && s.to_year && ' · '}
                   {s.to_year && `${t('field.to_year')}: ${s.to_year}`}
                   {s.city && ` · ${s.city}`}
-                  {s.country_id && ` (${s.country_id})`}
+                  {s.country_id && ` (${paisLegible(s.country_id)})`}
                 </span>
               </div>
             )}
@@ -962,7 +961,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
       <SectionCard title={t('review.email')} icon="bi-envelope-fill">
         <DataRow label={t('field.primary_email')} value={email?.primary_email} />
         <DataRow label={t('review.verified')} value={email?.verified ? t('yes') : t('no')} />
-        <DataRow label={t('field.start_date')} value={email?.desired_start_date} />
+        <DataRow label={t('field.start_date')} value={fechaLegible(email?.desired_start_date, i18n.language)} />
       </SectionCard>
 
       {/* DL-E39 ENMIENDA (gate de entrada): el resumen agregado se muestra con

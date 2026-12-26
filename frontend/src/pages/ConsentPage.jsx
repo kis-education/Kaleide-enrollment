@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { gasCall } from '../api';
+import { cargarRecaptcha, tokenDeRecaptcha } from '../lib/recaptcha';
 import { useWizard } from '../context/WizardContext';
 import LangToggle from '../components/LangToggle';
 import HoneypotField from '../components/HoneypotField';
@@ -19,11 +20,7 @@ export default function ConsentPage() {
   const { setEnrollmentGroupId, setResumeToken, updateStep, setRecognition } = useWizard();
 
   useEffect(() => {
-    if (!RECAPTCHA_SITE_KEY || document.querySelector('#recaptcha-script')) return;
-    const s = document.createElement('script');
-    s.id = 'recaptcha-script';
-    s.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
-    document.head.appendChild(s);
+    if (RECAPTCHA_SITE_KEY) cargarRecaptcha(RECAPTCHA_SITE_KEY).catch(() => {});   // el fallo se dice al enviar
   }, []);
 
   const [email,       setEmail]       = useState(searchParams.get('email') || '');
@@ -48,10 +45,7 @@ export default function ConsentPage() {
 
     try {
       let recaptcha_token = null;
-      if (RECAPTCHA_SITE_KEY && window.grecaptcha) {
-        await new Promise(resolve => window.grecaptcha.ready(resolve));
-        recaptcha_token = await window.grecaptcha.execute(RECAPTCHA_SITE_KEY, { action: 'init_application' });
-      }
+      if (RECAPTCHA_SITE_KEY) recaptcha_token = await tokenDeRecaptcha(RECAPTCHA_SITE_KEY, 'init_application');
 
       const data = await gasCall('initEnrollmentSession', {
         primary_email:      email,
@@ -70,7 +64,7 @@ export default function ConsentPage() {
       setResumed(!!data.resumed);
       setSent(true);
     } catch (e) {
-      setErr(e.message);
+      setErr(e.code === 'RECAPTCHA_NO_DISPONIBLE' ? t('error.recaptcha_no_disponible') : e.message);
       setSubmitting(false);
     }
   };

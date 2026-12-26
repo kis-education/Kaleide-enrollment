@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { gasCall } from '../api';
 import * as log from '../logger';
+import { cargarRecaptcha, tokenDeRecaptcha } from '../lib/recaptcha';
 import { useWizard } from '../context/WizardContext';
 import LangToggle from '../components/LangToggle';
 import HoneypotField from '../components/HoneypotField';
@@ -23,11 +24,7 @@ export default function LandingPage() {
   const { setRecoveredEmail } = useWizard();
 
   useEffect(() => {
-    if (!RECAPTCHA_SITE_KEY || document.querySelector('#recaptcha-script')) return;
-    const s = document.createElement('script');
-    s.id = 'recaptcha-script';
-    s.src = `https://www.google.com/recaptcha/api.js?render=${RECAPTCHA_SITE_KEY}`;
-    document.head.appendChild(s);
+    if (RECAPTCHA_SITE_KEY) cargarRecaptcha(RECAPTCHA_SITE_KEY).catch(() => {});   // el fallo se dice al enviar
   }, []);
 
   const resumeError = searchParams.get('resume_error') === '1';
@@ -82,10 +79,7 @@ export default function LandingPage() {
       // reCAPTCHA fail-closed) — por eso el token reCAPTCHA se calcula ANTES y viaja
       // en esta llamada. El cliente ya no ve, ni necesita, ninguna señal de existencia.
       let recaptcha_token = null;
-      if (RECAPTCHA_SITE_KEY && window.grecaptcha) {
-        await new Promise(resolve => window.grecaptcha.ready(resolve));
-        recaptcha_token = await window.grecaptcha.execute(RECAPTCHA_SITE_KEY, { action: 'init_application' });
-      }
+      if (RECAPTCHA_SITE_KEY) recaptcha_token = await tokenDeRecaptcha(RECAPTCHA_SITE_KEY, 'init_application');
 
       const sentRes = await gasCall('sendMagicLink', {
         primary_email:      email,
@@ -97,7 +91,16 @@ export default function LandingPage() {
       // Best-effort; el ticket es opaco (y constante por diseño anti-enumeración).
       if (sentRes && sentRes.warm_ticket) gasCall('warmBundle', { ticket: sentRes.warm_ticket }).catch(() => {});
     } catch (e) {
-      // Cualquier fallo del kick de fondo se traga: el usuario ya vio el mensaje
+      // Sin la comprobación de Google el servidor rechaza la petición y el correo no sale nunca. Eso se
+      // sabe en este navegador, antes de preguntar nada y sea cual sea el correo: decirlo no delata a nadie.
+      if (e && e.code === 'RECAPTCHA_NO_DISPONIBLE') {
+        log.warn('LandingPage: reCAPTCHA no disponible, no se pidió el enlace', { message: e.message });
+        setSent(false);
+        setSubmitting(false);
+        setErr(t('error.recaptcha_no_disponible'));
+        return;
+      }
+      // Cualquier otro fallo del kick de fondo se traga: el usuario ya vio el mensaje
       // genérico. Loguear (redactado) para diagnóstico, NUNCA mostrar al usuario.
       log.warn('LandingPage: kick de envío falló (silenciado, anti-enum)', { message: e && e.message });
     }

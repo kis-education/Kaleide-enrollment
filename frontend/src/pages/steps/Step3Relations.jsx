@@ -6,6 +6,7 @@ import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import { hayTutoresQueNoVeo } from '../../lib/tutoresDeLaSolicitud';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
 function parseBool(val) {
@@ -121,7 +122,9 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
     onBack();
   };
 
-  // Every applicant must have at least one guardian relation with custodial or pick-up
+  // Cada alumno necesita al menos un tutor con custodia o recogida. Solo se puede EXIGIR si aquí se ven
+  // todos los tutores: el vínculo del otro no viaja (DL-E49 §2), así que un segundo tutor sin ninguna de
+  // las dos se quedaba atascado, y la única salida era declarar una custodia que no tiene.
   const uncoveredApplicants = applicants.filter(a => {
     const aId = a.person_id || a._uid;
     return !relations.some(r =>
@@ -149,7 +152,9 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
   const missingRelationTypeGa = relations.some(r => r._kind === 'ga' && !r.relation_type_id);
   const missingRelationTypeAa = relations.some(r => r._kind === 'aa' && !r.relation_type_id);
   const missingRelationType = missingRelationTypeGa || missingRelationTypeAa;
-  const validationOk = uncoveredApplicants.length === 0 && !missingRelationType;
+  const puedeSerDelOtroTutor = hayTutoresQueNoVeo(stepData, persons);
+  const faltaCustodia = uncoveredApplicants.length > 0 && !puedeSerDelOtroTutor;
+  const validationOk = !faltaCustodia && !missingRelationType;
 
   const handleNext = () => {
     if (relations.length > 0 && !validationOk) return;
@@ -229,10 +234,11 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
       <AvisoListasNoCargadas listas={listas} texto={t('listas.parentescos')} />
 
       {!locked && uncoveredApplicants.length > 0 && (
-        <div className="field-error mb-3">
-          <i className="bi bi-exclamation-triangle-fill me-2" />
+        <div className={faltaCustodia ? 'field-error mb-3' : 'mb-3'} data-testid="aviso-custodia"
+          style={faltaCustodia ? undefined : { color: 'var(--muted)', fontSize: '0.9rem' }}>
+          <i className={`bi ${faltaCustodia ? 'bi-exclamation-triangle-fill' : 'bi-info-circle'} me-2`} />
           {uncoveredApplicants.map(a => [a.first_name, a.last_name].filter(Boolean).join(' ') || t('applicant.unnamed')).join(', ')}
-          {': '}{t('error.custodial_required')}
+          {': '}{t(faltaCustodia ? 'error.custodial_required' : 'step3.custodia_del_otro_tutor')}
         </div>
       )}
       {!locked && !listas.faltan && missingRelationTypeGa && (
