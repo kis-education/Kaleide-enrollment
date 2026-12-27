@@ -22,7 +22,7 @@
            migrar los 2 inline a nonce/hash y eliminar 'unsafe-inline'.
          - style-src 'unsafe-inline': React usa style={{}} (atributos inline) + bootstrap-icons
            + el badge de reCAPTCHA inyecta estilos inline.
-         - reCAPTCHA v3 (cargado dinámico en ConsentPage/LandingPage/Step7): script desde
+         - reCAPTCHA v3 (cargado dinámico en LandingPage/Step7): script desde
            www.google.com|www.gstatic.com /recaptcha/, iframe badge (frame-src), XHR (connect-src).
          - connect-src: API = GAS web app en script.google.com/macros/.../exec que 302-redirige
            a script.googleusercontent.com → ambos hosts necesarios para que el fetch siga el redirect.

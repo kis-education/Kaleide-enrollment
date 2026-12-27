@@ -7,7 +7,7 @@
  * LA QUINTA (②26, 2026-08-10): la rama por identificador de expediente de `sendMagicLink_`
  * —«Guardar y seguir luego»— no tenía ni verja ni credencial: solo comprobaba que el
  * identificador tuviera forma de UUID, y el identificador lo reparte el propio sistema
- * (`initEnrollmentSession` lo devuelve a cambio de un reCAPTCHA). Con él, cualquiera podía
+ * (entonces, al abrir una solicitud, a cambio de un reCAPTCHA). Con él, cualquiera podía
  * hasta 5 veces por hora bombardear el buzón de esa familia, ROTAR su enlace vivo bajo los
  * pies de quien estuviera rellenando la solicitud, y agotarle el cupo (⇒ su recuperación
  * legítima de esa hora se rechaza). El token NO se filtra en la respuesta ⇒ no había toma
@@ -31,8 +31,8 @@
  * no era el mismo**: con expediente hace dos viajes al KMS (renovar el enlace + mandar
  * el correo) y tarda ~46 s; sin expediente se queda en ~7 s. Cronometrando, cualquiera
  * con internet volvía a preguntar «¿esta familia está matriculando?» email a email —
- * exactamente lo que el ack constante vino a cerrar. Las otras dos entradas públicas
- * (`initEnrollmentSession_` y `recognizeFamily_`) sí tenían verja; ésta no.
+ * exactamente lo que el ack constante vino a cerrar. Las otras dos entradas públicas de
+ * entonces sí tenían verja; ésta no.
  *
  * POR QUÉ SE CIERRA ASÍ Y NO IGUALANDO TIEMPOS: igualar obliga a retener cada petición
  * ~50 s, y Apps Script limita las ejecuciones simultáneas ⇒ unas pocas peticiones
@@ -367,31 +367,16 @@ function comprobarLasEntradasDeAdmisiones(fuenteLimpia) {
     }
   }
 
-  // 2 · reconocer a la familia (llamada pública, no la interna).
-  const rec = cuerpoDe(fuenteLimpia, 'recognizeFamily_')
-  if (rec === null) fallos.push('no se encontró `recognizeFamily_` — control CIEGO en esa entrada')
-  else {
-    if (!/_asegurarVerjaPublica_|_verjaPublicaVeredicto_/.test(rec)) {
-      fallos.push('`recognizeFamily_` no pasa por la verja')
-    }
-    // Y el camino PÚBLICO corta ANTES de consultar nada (②17). La respuesta a un llamante
-    // público es constante desde KAL-10; lo que faltaba era que el RELOJ también lo fuera:
-    // una consulta que ENCUENTRA cuesta más que una que no (con personas eran DOS lecturas,
-    // sin ellas una), así que consultar y luego devolver el ack dejaba medible lo que el ack
-    // esconde. Es el mismo oráculo por tiempo que se cerró en `sendMagicLink_` (②2).
-    const iAck = rec.search(/return\s*\{\s*matched:\s*false\s*,\s*persons:\s*\[\s*\]\s*\}/)
-    const iCaro = rec.search(/appsheetRequest_\s*\(|appsheetRequestBatch_\s*\(|kmsProxy_\s*\(/)
-    if (iAck < 0) {
-      fallos.push('`recognizeFamily_` ya no devuelve el ack constante `{matched:false, persons:[]}` — KAL-10 roto')
-    } else if (iCaro >= 0 && iCaro < iAck) {
-      fallos.push('en `recognizeFamily_` la consulta (AppSheet/KMS) ocurre ANTES del ack constante del camino público — el reloj vuelve a delatar si el correo existe')
-    }
-    // Y no vuelve a leer las tablas MAESTRAS de personas del colegio con la credencial de
-    // AppSheet: ese reconocimiento se lo sirve el KMS (②17, tramo «reconocer a la familia»).
-    if (/appsheetRequest_\s*\(\s*'contactEmails'|appsheetRequest_\s*\(\s*'personalData_S'/.test(rec)) {
-      fallos.push('`recognizeFamily_` vuelve a leer `contactEmails`/`personalData_S` directamente de AppSheet — eso es lo que ②17 quitó')
-    }
+  // 2 · abrir una solicitud y reconocer a una familia NO se alcanzan desde internet: las dos
+  // contestaban distinto según a quién perteneciera un correo solo TECLEADO (C2c). Que nadie las
+  // reponga en el despachador; lo que contesta de verdad lo ejecuta
+  // `scripts/servidor/teclear-un-correo-no-dice-de-quien-es.mjs`.
+  const despacho = cuerpoDe(fuenteLimpia, 'doPost')
+  if (despacho === null || !/case\s+'sendMagicLink'/.test(despacho)) fallos.push('no se encontró el despachador de `doPost` — control CIEGO en qué se alcanza desde internet')
+  else for (const accion of ['initEnrollmentSession', 'initApplication', 'recognizeFamily']) {
+    if (despacho.includes(`'${accion}'`)) fallos.push(`\`${accion}\` vuelve a estar al alcance de cualquiera: dice de quién es un correo a quien solo lo ha tecleado`)
   }
+  if (/enr\.reconocerFamilia/.test(fuenteLimpia)) fallos.push('el asistente vuelve a preguntarle al KMS quién hay detrás de un correo (`enr.reconocerFamilia`)')
 
   // 3 · recuperar el enlace — la que faltaba, y la que además NO puede lanzar.
   const magic = cuerpoDe(fuenteLimpia, 'sendMagicLink_')

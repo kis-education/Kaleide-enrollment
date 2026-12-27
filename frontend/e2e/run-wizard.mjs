@@ -1447,12 +1447,12 @@ class Camino {
  * la pantalla resultante para poder COMPARARLA entre escenarios.
  */
 let _cargaPortada = 0
-async function rellenarPortada(page, base, email) {
+async function rellenarPortada(page, base, email, ruta = '#/') {
   // Sufijo único ANTES del hash: dos `goto` al mismo `#/` serían navegación del
   // MISMO documento (el navegador no recarga) y la portada seguiría en la pantalla
   // de "enviado" del intento anterior. El parámetro va fuera del hash, así que
   // `useSearchParams` (HashRouter) ni lo ve — no altera el comportamiento.
-  const url = `${base}/?e2e=${++_cargaPortada}#/`
+  const url = `${base}/?e2e=${++_cargaPortada}${ruta}`
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 })
   await page.waitForSelector('#consent_gdpr', { timeout: 15000 })
   await page.check('#consent_gdpr')
@@ -1533,6 +1533,16 @@ async function caminoAckIndistinguible(page, base) {
   c.afirmar('la secuencia de llamadas es la misma en ambos casos',
     accionesConocido === accionesDesconocido,
     `conocido=[${accionesConocido}] desconocido=[${accionesDesconocido}]`)
+
+  // La dirección antigua del alta (`#/consent`) es la MISMA portada: tenía su propia llamada, que
+  // contestaba el nombre de quien fuera dueño del correo tecleado (C2c, auditoría 2026-12-27).
+  calls = []
+  const pantallaAlta = await rellenarPortada(page, base, DATOS.emailKnown, '#/consent')
+  const accionesAlta = calls.map(x => x.action).join(',')
+  c.afirmar('la dirección antigua del alta es la misma portada y hace las mismas llamadas',
+    pantallaAlta.firma === pantallaConocido.firma && accionesAlta === accionesConocido
+      && accionesAlta.includes('sendMagicLink'),
+    `portada=[${accionesConocido}] #/consent=[${accionesAlta}] · ${pantallaAlta.firma.slice(0, 160)}`)
 
   // (b) Hostil: el servidor vuelve al comportamiento PRE-WIZ-ENUM y delata. El
   //     cliente NO puede aprovecharlo para ramificar ni cambiar lo que enseña.

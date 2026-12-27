@@ -3250,8 +3250,9 @@ function doPost(e) {
     switch (action) {
       // ── DL-E15 actions (new canonical names) ────────────────────────────────
       // Legacy names are kept as aliases for transitional frontend compatibility.
-      case 'initApplication':         // legacy alias
-      case 'initEnrollmentSession':   result = initEnrollmentSession_(payload);   break;
+      // ⛔ Abrir una solicitud NO tiene acción propia: entra por `sendMagicLink`, que contesta
+      // SIEMPRE lo mismo. `initEnrollmentSession_` dice si ese correo ya tenía solicitud, así
+      // que es de uso interno y no vuelve a este despachador (C2c, auditoría 2026-12-27).
 
       case 'resumeApplication':       // legacy alias
 
@@ -3287,7 +3288,6 @@ function doPost(e) {
       case 'getDocument':          result = getDocument_(payload);          break;
       case 'verifyRecaptcha':      result = verifyRecaptcha_(payload);      break;
       case 'fetchLookups':         result = fetchLookups_(payload);         break;
-      case 'recognizeFamily':      result = recognizeFamily_(payload);      break;
       case 'reportUnsolicited':    result = reportUnsolicited_(payload);    break;
       case 'abandonSession':       result = abandonSession_(payload);       break;
       case 'resolveSigningToken':  result = resolveSigningToken_(payload);  break;
@@ -3590,7 +3590,7 @@ function initEnrollmentSession_(p, opts) {
   // 5 envíos/hora (uno por cada capa) → a partir del 3.er intento la familia se
   // quedaría sin correo, y como la respuesta es constante por diseño anti-enumeración,
   // el fallo sería INDISTINGUIBLE de un envío correcto. Mismo patrón `opts.internal`
-  // que `recognizeFamily_` (KAL-10). SOLO exime del cupo: la verja reCAPTCHA
+  // que el resto de la rama pública. SOLO exime del cupo: la verja reCAPTCHA
   // fail-closed de WEB_PUBLIC sigue aplicándose igual.
   const internal = !!(opts && opts.internal);
   const sourceCode = (p.source_code || 'WEB_PUBLIC').toUpperCase();
@@ -3844,144 +3844,14 @@ function initEnrollmentSession_(p, opts) {
     Logger.log(redact_('initEnrollmentSession_: WIZARD_SESSION_STARTED notify failed (non-fatal): ' + (notifyErr && notifyErr.message)));
   }
 
-  // D-E18: recognize legacy families by email against personalData_S.
-  // Non-fatal — if the lookup fails, recognition is empty and the wizard
-  // proceeds as a fresh family. Internal call: skips reCAPTCHA (the init
-  // call already burned the token) but inherits the rate limit.
-  let recognition = { matched: false, persons: [] };
-  try {
-    recognition = recognizeFamily_({ primary_email: p.primary_email }, { internal: true });
-  } catch (e) {
-    Logger.log('initEnrollmentSession_: recognizeFamily_ failed (non-fatal): ' + e.message);
-  }
-
+  // ⛔ Aquí NO se dice quién hay en el colegio con ese correo: haberlo TECLEADO no prueba que sea
+  // suyo (C2c). El nombre y el identificador de una persona no salen por esta puerta.
   return {
     enrollment_group_id: enrollmentGroupId,
     resume_token:        resumeToken,
     source_code:         sourceCode,
-    recognition:         recognition,
     // legacy alias for frontends that still read `application_id`
     application_id:      enrollmentGroupId,
-  };
-}
-
-/**
- * D-E18: recognize whether a primary_email belongs to a family already
- * present in personalData_S (the SMS canonical person catalog).
- *
- * The wizard's GAS cannot reach the KMS (the KMS keeps executeAs:
- * USER_ACCESSING + access: DOMAIN — staff-only, no anonymous calls). So
- * the lookup is done here directly against AppSheet, against the same
- * tables the KMS reads. Stage 2 (Postgres) will collapse this to a
- * single SQL view shared by both apps; until then the duplication is
- * small (~30 lines).
- *
- * Resolution chain (mirrors kms-server/sys/admin.gs::sys_getAuthContext):
- *   email (lowercased, trimmed)
- *     → contactEmails.email
- *     → personalData_S.personal_id
- *
- * Returns only display fields (personal_id, first_name, last_name) — no
- * addresses, relations, or children. The wizard's Step2 banner uses these
- * to pre-fill the first guardian; accepting the match stamps personal_id
- * on the enrPersons row, which later drives the dedup branch in
- * promoteEnrollment_ for FAMILIES_APP migrations.
- *
- * Protection against bot enumeration of personalData_S:
- *   - reCAPTCHA v3 token required on every public call (same RECAPTCHA_SECRET
- *     Script Property used by initEnrollmentSession_)
- *   - Per-email rate limit: 5 lookups / minute via CacheService
- *
- * Internal callers (initEnrollmentSession_) pass { internal: true } as
- * the second argument — the reCAPTCHA token was already consumed by the
- * init call so it cannot be reused here. The rate limit still applies.
- *
- * @param {{ primary_email: string, recaptcha_token?: string }} p
- * @param {{ internal?: boolean }} [opts]
- * @returns {{ matched: boolean, persons: Array<{ personal_id: string, first_name: string, last_name: string }> }}
- */
-function recognizeFamily_(p, opts) {
-  const internal = !!(opts && opts.internal);
-  const email = (p && p.primary_email || '').toString().toLowerCase().trim();
-  if (!email) throw new Error('Missing primary_email');
-
-  // ── reCAPTCHA gate for public calls (KAL-NEW-4: fail-CLOSED) ──────────────
-  // Antes era fail-open (`if (secret)`): sin RECAPTCHA_SECRET la validación se
-  // saltaba. Ahora el caller público exige el secret configurado. El call interno
-  // (opts.internal — la familia ya pasó reCAPTCHA en init) sigue exento.
-  if (!internal) {
-    // Misma verja que las otras dos entradas públicas, en UN solo sitio.
-    _asegurarVerjaPublica_(p.recaptcha_token);
-  }
-
-  // ── Rate limit: 5/min per email (applies to internal and external) ─────────
-  const cacheKey = 'recognize_' + Utilities.base64EncodeWebSafe(email);
-  const cache = CacheService.getScriptCache();
-  const count = parseInt(cache.get(cacheKey) || '0', 10);
-  if (count >= 5) {
-    throw new Error('Too many recognition queries for this email; try again in 1 minute');
-  }
-  cache.put(cacheKey, String(count + 1), 60);
-
-  // ── el reconocimiento lo resuelve el KMS — ②17 ────────────────────────────
-  //
-  // Aquí vivían las DOS ÚNICAS lecturas de este asistente a las tablas MAESTRAS de
-  // personas del colegio: `contactEmails` (todos los correos de contacto de todo el
-  // mundo) y `personalData_S` (el registro de personas del colegio ENTERO). El resto de
-  // lo que este fichero lee directamente son tablas de admisión, de firma o de catálogo.
-  //
-  // Se las pide al KMS (`enr.reconocerFamilia`), que hace los MISMOS dos filtros
-  // —correo → `personal_id`s → personas— y devuelve **solo los tres campos** que la
-  // pantalla enseña. La ficha entera de cada persona ya no cruza a este proceso, que es
-  // público y anónimo.
-  //
-  // KAL-5 capa 1 se queda AQUÍ además de en el KMS: rechazar un correo mal formado antes
-  // de salir a la red es más barato, y las dos capas juntas sobreviven la una a la otra.
-  assertValidEmail_(email, 'email');
-
-  // ── KAL-10, y ahora SIN oráculo por TIEMPO ────────────────────────────────
-  // El llamante público recibe SIEMPRE la misma respuesta —`{matched:false, persons:[]}`—
-  // así que consultar antes de devolverla era trabajo tirado. Hasta ahora se consultaba
-  // igual, y eso dejaba un rastro medible: una consulta que encuentra tarda más que una
-  // que no (con expediente eran DOS lecturas; sin él, una). Es exactamente el defecto que
-  // se cerró en la recuperación del enlace (②2): la respuesta era constante y el RELOJ no.
-  // Se corta ANTES de preguntar: mismo cupo, misma verja, misma respuesta y **el mismo
-  // tiempo** existan o no personas con ese correo.
-  //
-  // Ninguna familia lo nota: esta acción pública **no tiene ni un llamante en la
-  // aplicación** (medido contra `origin/main`: el frontal solo lee `recognition` de la
-  // respuesta de `initEnrollmentSession`, `ConsentPage.jsx:68`). Vive en el despachador
-  // público, que es lo que la hacía interesante para un sondeo.
-  if (!internal) {
-    return { matched: false, persons: [] };
-  }
-
-  // SIN RESPALDO a AppSheet, y es deliberado: dos lectores del mismo dato divergen. Si el
-  // KMS no contesta, el reconocimiento queda vacío — exactamente lo que ya pasaba cuando
-  // la lectura fallaba (`initEnrollmentSession_` lo envuelve en su propio catch y sigue).
-  let personasKms = [];
-  try {
-    const resp = kmsProxy_('enr.reconocerFamilia', { email: email });
-    personasKms = (resp && resp.persons) || [];
-  } catch (e) {
-    Logger.log('recognizeFamily_: reconocimiento KMS fallido (no fatal): ' + redact_(e.message));
-    personasKms = [];
-  }
-
-  // El camino INTERNO (`opts.internal`, desde `initEnrollmentSession_`) sí recibe el
-  // resultado de verdad: la familia acaba de teclear ese correo y de pasar la verja, y es
-  // lo que alimenta el aviso «reconocimos tu familia» del paso 2. Ese resultado no sale
-  // del servidor salvo dentro de la respuesta de `initEnrollmentSession`, que solo ve
-  // quien acaba de dar el correo (y por tanto ya sabe lo que le contamos).
-  return {
-    matched: personasKms.length > 0,
-    // Mapeo VERBATIM de los tres campos que la pantalla consume (`Step2Persons.jsx`):
-    // el KMS ya los proyecta, y se normalizan igual por si alguno viniera vacío.
-    persons: personasKms.map(row => ({
-      personal_id: row.personal_id,
-      first_name:  row.first_name || '',
-      last_name:   row.last_name  || '',
-    })),
   };
 }
 
@@ -4475,7 +4345,7 @@ function _trazaParaElKms_(tz, plantilla) {
  *   - `primary_email` (servicio público de recuperación, la landing): respuesta
  *     CONSTANTE `{sent:true, warm_ticket:<uuid>}` exista o no una solicitud para
  *     ese email — WIZ-ENUM (audit 2026-07-27), mismo patrón anti-enumeración que
- *     `recognizeFamily_` (KAL-10). Nunca lanza por "no encontrado"/bloqueo/fallo
+ *     KAL-10. Nunca lanza por "no encontrado"/bloqueo/fallo
  *     de envío; el motivo real solo va a log redactado (KAL-11). Si el email no
  *     tiene grupo, la creación de la solicitud nueva se delega server-side a
  *     `initEnrollmentSession_` (verja reCAPTCHA fail-closed).
@@ -4492,7 +4362,7 @@ function sendMagicLink_(p) {
     // Hasta hoy esta rama entraba por el identificador del expediente que venía en
     // el CUERPO de la petición y NO pedía nada más: ni verja ni credencial, solo
     // que el identificador tuviera forma de UUID. Y el identificador lo reparte el
-    // propio sistema (`initEnrollmentSession` lo devuelve a cambio de un reCAPTCHA).
+    // propio sistema (entonces, al abrir una solicitud, a cambio de un reCAPTCHA).
     // Con él, cualquiera desde internet podía, hasta 5 veces por hora: bombardear el
     // buzón de esa familia, ROTAR su enlace vivo bajo los pies de quien estuviera
     // rellenando la solicitud, y agotarle el cupo (⇒ su recuperación legítima de esa
@@ -4681,8 +4551,7 @@ function sendMagicLink_(p) {
     // internet podía preguntar "¿esta familia está matriculando?" email a email.
     // AHORA: TODO el trabajo (buscar grupo, rotar token, mandar el enlace, o crear
     // la sesión nueva) es BEST-EFFORT SILENCIOSO y la respuesta es SIEMPRE la misma
-    // forma — `_magicLinkConstantAck_()`. Mismo patrón que `recognizeFamily_`
-    // (KAL-10, shape constante para el caller público) y `reportUnsolicited_`
+    // forma — `_magicLinkConstantAck_()`. Mismo patrón que `reportUnsolicited_`
     // (ack incondicional). Lo "no encontrado" solo se registra en log REDACTADO
     // (KAL-11), nunca en la respuesta.
     //
@@ -4782,8 +4651,7 @@ function sendMagicLink_(p) {
         // (mismos parámetros que la landing le pasaba: primary_email + idioma +
         // recaptcha_token). Su verja reCAPTCHA sigue siendo FAIL-CLOSED y es la que
         // gobierna la creación: sin token válido NO se crea nada y NO se manda nada
-        // (un bot sin reCAPTCHA no gana capacidad nueva; el action `initEnrollmentSession`
-        // ya era público con esa misma verja). El `resume_token` que devuelve NO se
+        // (un bot sin reCAPTCHA no gana capacidad nueva). El `resume_token` que devuelve NO se
         // propaga al cliente (KAL-7: viaja solo por email).
         Logger.log(redact_('sendMagicLink_: no open group for ' + typedEmail + ' — constant ack (WIZ-ENUM)'));
         let created = null;
@@ -9655,8 +9523,15 @@ function sha256Hex_(bytes) {
   return hex.join('');
 }
 
+var _RECAPTCHA_MEMO_ = {};   // lo que Google contestó de cada token EN ESTA EJECUCIÓN, ni un ms más
+
 /**
  * Verifies a reCAPTCHA v3 token against Google's API.
+ * ⛔ Google da por bueno un token UNA sola vez: la segunda pregunta por el mismo contesta que no.
+ * Pedir el enlace con un correo nuevo cruza DOS puertas (`sendMagicLink_` y, dentro,
+ * `initEnrollmentSession_`), así que sin este recuerdo la segunda rechazaba siempre: no se abría la
+ * solicitud y no salía ningún correo, con la pantalla diciendo que sí. Se recuerda la RESPUESTA de
+ * Google, también cuando es que no; si la red falla no se recuerda nada.
  * @param {Object} p - { token }
  * @returns {{ success: boolean, score: number, pass: boolean }}
  */
@@ -9670,6 +9545,8 @@ function verifyRecaptcha_(p) {
   if (!secret) {
     return { success: false, score: 0, pass: false };
   }
+  const recordado = _RECAPTCHA_MEMO_['t:' + token];
+  if (recordado) return recordado;
   const response = UrlFetchApp.fetch('https://www.google.com/recaptcha/api/siteverify', {
     method:  'post',
     payload: { secret, response: token },
@@ -9677,11 +9554,11 @@ function verifyRecaptcha_(p) {
   });
 
   const result = JSON.parse(response.getContentText());
-  return {
+  return (_RECAPTCHA_MEMO_['t:' + token] = {
     success: result.success === true,
     score:   result.score || 0,
     pass:    result.success === true && (result.score || 0) >= 0.5,
-  };
+  });
 }
 
 /**
@@ -9690,9 +9567,8 @@ function verifyRecaptcha_(p) {
  *
  * Por qué existe en un solo sitio: este backend es `ANYONE_ANONYMOUS`, así que
  * TODA su superficie pública comparte el mismo problema, y hasta el 2026-08-09
- * la comprobación estaba COPIADA en dos manejadores (`initEnrollmentSession_` y
- * `recognizeFamily_`) y AUSENTE en el tercero (`sendMagicLink_`, rama pública) —
- * que es justamente la puerta de recuperación. Tres copias divergen; una sola no.
+ * la comprobación estaba COPIADA en dos manejadores y AUSENTE en el
+ * tercero (`sendMagicLink_`, rama pública) — que es justamente la puerta de recuperación. Tres copias divergen; una sola no.
  *
  * FAIL-CLOSED, igual que las dos copias que sustituye (KAL-NEW-4): sin
  * `RECAPTCHA_SECRET` configurado NO se pasa (nunca se degrada a bypass), sin
@@ -9730,9 +9606,7 @@ function _verjaPublicaVeredicto_(recaptchaToken) {
 
 /**
  * Envoltorio que LANZA — para los manejadores públicos cuyo contrato SÍ propaga
- * el error al cliente (`initEnrollmentSession_`, `recognizeFamily_`). Conserva
- * literalmente los mensajes y el `err.code` que esos dos ya devolvían, para no
- * cambiar lo que ve el frontend.
+ * el error al cliente. Conserva literalmente los mensajes y el `err.code` de siempre.
  *
  * @param {?string} recaptchaToken
  * @private
@@ -10345,7 +10219,7 @@ var DBGT_ = { on: false, t0: 0, ev: [] };
 // `kms_call sys-public.sendNotification`; uno SIN grupo emite solo los dos Find. Es
 // decir, `{"_dbg":true}` convertía el ack constante en un oráculo de existencia
 // legible por cualquiera desde internet.
-var DBG_ENUM_SENSITIVE_ACTIONS_ = ['sendMagicLink', 'recognizeFamily', 'reportUnsolicited'];
+var DBG_ENUM_SENSITIVE_ACTIONS_ = ['sendMagicLink', 'reportUnsolicited'];
 
 // ─── TRAZAR_ARRANQUE (docs/kms/prompts/cli-trazar-el-arranque-del-asistente.md) ─────
 // Instrumentación OPT-IN para diagnosticar el retraso real de la recuperación por

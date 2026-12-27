@@ -435,44 +435,6 @@ function manual_testLogRedaction() {
 }
 
 /**
- * KAL-10: tests that recognizeFamily_ returns the silent-ack constant shape
- * for public callers regardless of whether the email exists. Requires a known
- * existing email and a known non-existing email — Diego: fill the constants
- * below before running, or leave the shape-only assertions which require no DB.
- */
-function manual_testRecognizeFamilyAntiEnum() {
-  // Shape assertion — public response is ALWAYS {matched: false, persons: []}.
-  // Desde ②17 el camino público **no consulta nada**: corta con la respuesta constante
-  // antes de preguntar al KMS (así el reloj tampoco delata si el correo existe). Por eso
-  // esta comprobación no necesita ni base de datos ni correo real: si algún día vuelve a
-  // consultar antes de responder, aquí no se notará — lo que lo vigila es
-  // `scripts/comprobar-verja-publica.mjs`.
-  try {
-    var out = recognizeFamily_({
-      primary_email:   'no-such-email-' + Date.now() + '@example.invalid',
-      recaptcha_token: '_bypass_' // RECAPTCHA_SECRET unset in dev → skips check
-    });
-    var shapeOk = out && out.matched === false && Array.isArray(out.persons) && out.persons.length === 0;
-    Logger.log('PASS public shape (no-match): ' + shapeOk + ' (' + JSON.stringify(out) + ')');
-  } catch (e) {
-    Logger.log('SKIP public shape — reCAPTCHA configured: ' + e.message);
-  }
-
-  // Diego: descomenta y rellena con un email REAL conocido de Kaleide para
-  // verificar que la respuesta pública aún es {matched: false, persons: []}
-  // (el internal: true SÍ devolvería matched: true con nombres).
-  // try {
-  //   var publicOut = recognizeFamily_({ primary_email: '<EMAIL_REAL_KIS>', recaptcha_token: '_bypass_' });
-  //   Logger.log('PASS anti-enum: ' + (publicOut.matched === false && publicOut.persons.length === 0) +
-  //              ' (' + JSON.stringify(publicOut) + ')');
-  //   var internalOut = recognizeFamily_({ primary_email: '<EMAIL_REAL_KIS>' }, { internal: true });
-  //   Logger.log('PASS internal still gets names: ' + (internalOut.matched === true && internalOut.persons.length > 0));
-  // } catch (e) {
-  //   Logger.log('FAIL — recognizeFamily_ threw: ' + e.message);
-  // }
-}
-
-/**
  * WIZ-ENUM (audit 2026-07-27) — verifica que `sendMagicLink_` (rama `primary_email`)
  * devuelve una respuesta INDISTINGUIBLE exista o no una solicitud para el email.
  *

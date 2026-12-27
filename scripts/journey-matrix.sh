@@ -69,24 +69,11 @@ py() { python3 -c "$1" 2>/dev/null; }
 # DIM 2 — Identidad / recuperación
 # ════════════════════════════════════════════════════════════════════════════
 
-# ── ID-03/ID-04: recognizeFamily público → shape CONSTANTE anti-enumeración ───
-# El caller público recibe SIEMPRE {matched:false, persons:[]} (KAL-10), aunque
-# reCAPTCHA falle el shape constante se mantiene. Email inexistente y (si fuera
-# real) mismo shape. Probamos con un email sintético inexistente.
-R=$(call "{\"action\":\"recognizeFamily\",\"_hp\":\"\",\"primary_email\":\"nadie-jm-$(date +%s)@example.invalid\",\"recaptcha_token\":\"_jm_\"}")
-D=$(echo "$R" | py "
-import json,sys
-d=json.load(sys.stdin)
-# Aceptable: matched ausente/false y persons vacío/ausente; o error de reCAPTCHA (gate previo)
-err=d.get('error')
-ecode=err.get('code') if isinstance(err,dict) else (err if isinstance(err,str) else '')
-if 'RECAPTCHA' in str(ecode).upper() or 'recaptcha' in json.dumps(d).lower():
-    print('GATED:recaptcha (shape no se alcanza, gate previo OK)')
-elif d.get('matched') in (False,None) and not (d.get('persons') or []):
-    print('OK: matched=%s persons=[] (anti-enum)'%d.get('matched'))
-else:
-    print('FAIL:'+json.dumps(d)[:120])")
-case "$D" in FAIL*) check "ID-03 anti-enum" FAIL "$D";; GATED*) check "ID-03 anti-enum" "PASS(gated)" "$D";; *) check "ID-03 anti-enum" PASS "$D";; esac
+# ── ID-03/ID-04: ni abrir una solicitud ni reconocer a una familia se alcanzan desde internet (C2c)
+for A in initEnrollmentSession initApplication recognizeFamily; do
+  R=$(call "{\"action\":\"$A\",\"_hp\":\"\",\"primary_email\":\"nadie-jm-$(date +%s)@example.invalid\",\"recaptcha_token\":\"_jm_\"}")
+  case "$R" in *"Unknown action"*) check "ID-03 $A" PASS "no existe";; *) check "ID-03 $A" FAIL "${R:0:120}";; esac
+done
 
 # ── ID-08: n de OTRO grupo → rechazado (KAL-4) ───────────────────────────────
 if [ -n "$N_OTHER" ]; then
@@ -141,33 +128,6 @@ case "$D" in FAIL*) check "ID-05 token-rotado" FAIL "$D";; *) check "ID-05 token
 # ════════════════════════════════════════════════════════════════════════════
 # DIM 7 — Robustez (reCAPTCHA / source / IDOR / P72)
 # ════════════════════════════════════════════════════════════════════════════
-
-# ── ROB-05: reCAPTCHA fail-closed en initEnrollmentSession ────────────────────
-# Sin token reCAPTCHA válido NO se debe crear sesión. Confirma la premisa del
-# bypass TESTNIGHT (no se crea familia desde curl).
-R=$(call "{\"action\":\"initEnrollmentSession\",\"_hp\":\"\",\"primary_email\":\"jm-$(date +%s)@example.invalid\",\"source_code\":\"WEB_PUBLIC\"}")
-D=$(echo "$R" | py "
-import json,sys
-d=json.load(sys.stdin)
-blob=json.dumps(d).lower()
-if d.get('resume_token') or d.get('enrollment_group_id'):
-    print('FAIL: creó sesión SIN reCAPTCHA')
-elif 'recaptcha' in blob or 'missing' in blob:
-    print('OK: fail-closed (sin reCAPTCHA no crea sesión)')
-else:
-    print('OK?: rechazado '+json.dumps(d)[:80])")
-case "$D" in FAIL*) check "ROB-05 recaptcha-closed" FAIL "$D";; *) check "ROB-05 recaptcha-closed" PASS "$D";; esac
-
-# ── ROB-06: source inválido → rechazado (no cae al default sin reCAPTCHA) ─────
-R=$(call "{\"action\":\"initEnrollmentSession\",\"_hp\":\"\",\"primary_email\":\"jm-$(date +%s)@example.invalid\",\"source_code\":\"FAMILIES_APP\"}")
-D=$(echo "$R" | py "
-import json,sys
-d=json.load(sys.stdin)
-if d.get('resume_token') or d.get('enrollment_group_id'):
-    print('FAIL: source inválido creó sesión')
-else:
-    print('OK: source fuera de whitelist rechazado')")
-case "$D" in FAIL*) check "ROB-06 source-invalido" FAIL "$D";; *) check "ROB-06 source-invalido" PASS "$D";; esac
 
 # ════════════════════════════════════════════════════════════════════════════
 # DIM 6 — Documentos y firma (members dinámicos + bytes + gate). VETO Click&Sign.

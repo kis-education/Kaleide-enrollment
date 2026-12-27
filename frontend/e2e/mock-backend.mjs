@@ -1134,7 +1134,6 @@ export function createDispatcher(scenario, record) {
     },
     warmSession:           () => ({ ok: true, warmed: true }),
     verifyRecaptcha:       () => ({ ok: true, score: 0.9 }),
-    initEnrollmentSession: (p) => ({ ok: true, enrollment_group_id: FIXTURE.groupId }),
 
     // ── Recuperación / sesión ────────────────────────────────────────────────
     // ①31 — los catálogos que la pantalla acaba usando salen por AQUÍ, no por

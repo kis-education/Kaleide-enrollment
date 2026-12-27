@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * ②2 + ②12 + ②26 — las CINCO puertas del asistente alcanzables desde internet: cuatro
- * pasan por UNA sola verja que falla cerrado, y la quinta exige el token de recuperación.
+ * ②2 + ②12 + ②26 — las puertas del asistente alcanzables desde internet: tres
+ * pasan por UNA sola verja que falla cerrado, y la de «Guardar y seguir luego» exige el token de recuperación.
  *
  * ②27 — y, ya detrás del token, los manejadores de mutación exigen TODOS el código de un
  * solo uso: destruir el expediente y enviarlo no pueden pedir menos que corregirlo.
@@ -28,7 +28,7 @@ try {
   if (fallos.length) motivo = `${fallos.length} infracción(es): ${fallos.join(' · ')}`
   else {
     console.log('  ✓ la verja existe UNA vez y falla cerrado en sus 5 formas (ejecutada, 6 casos)')
-    console.log('  ✓ crear solicitud · reconocer familia · recuperar enlace · código de un solo uso: las cuatro pasan por ella')
+    console.log('  ✓ crear solicitud · recuperar enlace · código de un solo uso: las tres pasan por ella, y abrir una solicitud no se alcanza desde internet')
     console.log('  ✓ en recuperar enlace la verja va ANTES del trabajo caro y su rechazo devuelve el ack constante')
     console.log('  ✓ en el código de un solo uso la verja está en la rama de ALTA, antes del cupo, y NO en la de step-up')
     console.log('  ✓ «Guardar y seguir luego» exige el token de recuperación antes del cupo, y el expediente NO sale del cuerpo de la petición')

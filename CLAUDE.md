@@ -188,10 +188,10 @@ ningún destino externo.
 
 ### KAL-10 + WIZ-ENUM · Nada de la respuesta puede depender de que el correo exista
 
-`recognizeFamily_` devuelve al llamante público **siempre** `{matched:false, persons:[]}`; el
-llamante interno (`initEnrollmentSession_({internal:true})`) recibe el payload completo. Y **corta
-ANTES de consultar**: encontrar costaba dos lecturas y no encontrar una, así que el reloj decía lo
-que la respuesta callaba.
+**Quien solo ha TECLEADO un correo tiene UNA acción: `sendMagicLink`.** Abrir una solicitud
+(`initEnrollmentSession_`) es de uso interno y **no está en el despachador**: dice si ese correo ya
+tenía una. Reconocer a una persona por su correo se retiró entero, y `#/consent` es la portada. Red:
+`scripts/servidor/teclear-un-correo-no-dice-de-quien-es.mjs`.
 
 La rama pública de `sendMagicLink_` devuelve **siempre la misma forma**, `_magicLinkConstantAck_()`
 → `{sent:true, warm_ticket:<uuid>}` (con **ticket señuelo** cuando no hay expediente: su ausencia
@@ -224,16 +224,14 @@ pasos enteros y su panel se ve por defecto en producción. ⛔ En esa lista no e
 tutor. `message`/`error` sí salen: **no se compone un mensaje de error con un dato de una persona**.
 Red: `scripts/servidor/el-registro-no-ensena-lo-que-escribe-una-familia.mjs`.
 
-### Las CINCO puertas públicas: cuatro pasan por UNA verja, la quinta exige el token (`②2` + `②12` + `②26`)
+### Las TRES puertas públicas: dos pasan por UNA verja, la tercera exige el token (`②2` + `②12` + `②26`)
 
 Este backend es `ANYONE_ANONYMOUS`: **todo lo que esté en el `switch(action)` del `doPost` lo puede
 invocar cualquiera desde internet**.
 
 | Puerta | Llave |
 |---|---|
-| crear una solicitud (`initEnrollmentSession_`) | verja reCAPTCHA |
-| reconocer a la familia (`recognizeFamily_`) | verja reCAPTCHA |
-| recuperar el enlace (`sendMagicLink_`, rama `primary_email`) | verja reCAPTCHA |
+| pedir el enlace, tenga solicitud o no (`sendMagicLink_`, rama `primary_email`) | verja reCAPTCHA |
 | pedir el código de un solo uso (`sendVerificationCode_`, **rama de alta**) | verja reCAPTCHA |
 | «Guardar y seguir luego» (`sendMagicLink_`, rama `resume_token`) | **el token** (KAL-4), no la verja |
 
@@ -249,6 +247,8 @@ familias reales.
 1. **La decisión vive en UN solo sitio**, `_verjaPublicaVeredicto_` — fail-closed en sus cinco formas
    (sin secreto, secreto vacío, sin token, puntuación insuficiente, fallo de red al verificar).
    **Nunca se escribe una verja nueva.**
+   ⛔ Google da por buena cada comprobación **UNA vez**: se recuerda durante la ejecución
+   (`_RECAPTCHA_MEMO_`), o la segunda pregunta de la misma petición sale rechazada.
 2. **La forma se elige según el contrato**: `_asegurarVerjaPublica_` **lanza**;
    `_verjaPublicaVeredicto_` devuelve veredicto para quien no puede propagar el error. En
    `sendMagicLink_` el rechazo **devuelve el mismo ack constante**.
@@ -1463,7 +1463,7 @@ si el centro no tiene catálogo de modalidades.
 | `comprobar-escrituras-directas` | que este backend anónimo no escriba a ninguna tabla de AppSheet |
 | `comprobar-selector-appsheet` | que los filtros emitan `AND()`/`OR()` como FUNCIONES, no infijos |
 | `comprobar-personas-quitadas` | que no se cuente a quien un tutor ya quitó de la solicitud |
-| `comprobar-verja-publica` | las cinco puertas, el código de un solo uso de los 13 manejadores, y que cada tramo de `②17` siga preguntándole al KMS |
+| `comprobar-verja-publica` | las tres puertas, el código de un solo uso de los 13 manejadores, y que cada tramo de `②17` siga preguntándole al KMS |
 | `comprobar-receptor-firmado` | que los **DOS** receptores firmados verifiquen la firma ANTES de mirar el contenido |
 | `comprobar-pantalla-del-cliente` | que las banderas de pantalla salgan de UN derivador y no se copien del KMS |
 | `comprobar-codigos-de-consentimiento` | que ningún consentimiento se registre con un código inventado |
@@ -1490,6 +1490,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-enlace-viejo-no-muere-hasta-que-salga-el-nuevo.mjs` | que **una familia nunca se quede sin enlace válido por un correo que no salió**: el envío que sale deja el enlace rotado, el que falla lo deja como estaba (las dos ramas, y los N de un correo multi), y el ack constante de la rama pública no cambia según si el correo salió |
 | `el-segundo-hermano-tambien-firma.mjs` | `CLI 467`: que **la copia rápida del pulso no sea CIEGA al hijo elegido** — esa entrada guarda `signing_context`, que es de UN hijo, y servírsela a otro hermano le enseña al tutor los permisos de uno y los registra a nombre del otro. Afirma, ejecutando `getAdmissionState_` REAL con una caché en memoria: sin selección la clave es **byte a byte** la de hoy (el calentamiento del enlace sigue sirviendo), con selección dos hijos **no comparten entrada**, una forma mala NO entra en la clave (KAL-5 capa 1) y el buzón sigue dentro (②24); un acierto **nunca** devuelve el contexto de otro hijo |
 | `el-aviso-de-salud-sabe-que-tabla-cayo.mjs` | `2026-09-16-la-salud-no-se-recupera`: que el paso de Salud avise de «no se pudo cargar» **solo** si cayó una tabla de salud/NEAE o el lote entero (`person_subreads` a secas), y no si cayó nacionalidad, documentos, idiomas, direcciones o colegios previos; un nombre fino desconocido **avisa** (falla hacia avisar). Importa `frontend/src/lib/cargaDegradada.js` REAL; tres roturas demostradas |
+| `teclear-un-correo-no-dice-de-quien-es.mjs` | ② seguridad: que con teclear un correo no se sepa de quién es ni si tiene solicitud, y que quien no la tiene la abra y reciba su enlace. Detalle y roturas: cabecera del script |
 | `el-codigo-solo-va-a-un-buzon-de-la-solicitud.mjs` | ② seguridad: que el código de un solo uso solo salga hacia un buzón de un tutor de esa solicitud, que la entrada sin código sea del buzón al que se mandó el enlace, y que sin el código no se diga el correo de quien la creó. Detalle y roturas: cabecera del script |
 | `el-asistente-no-toca-drive.mjs` | `CLI 470`: que **ni un camino vivo escriba ni lea Drive, y que el manifiesto se quede SIN ningún permiso de Drive** —ni `drive`, ni `drive.file`—. Instala un `DriveApp` que **MUERDE** (un `Proxy` que lanza y apunta ante cualquier propiedad) y EJECUTA `uploadDocument_` y `getDocument_`, así que «no toca Drive» se MIDE en vez de buscarse con un `grep`; afirma además que los BYTES viajan al KMS en el MISMO viaje que la ficha, que la ficha NO declara dónde aterrizan, que una subida sin contenido se NOMBRA (`DOCUMENTO_SIN_CONTENIDO`) en vez de confirmarse, que los bytes se PIDEN con `con_bytes` sin un viaje más, que lo servido conserva los seis campos de DOC-BYTES, que el nombre que sale no es un UUID, y que unos bytes que el KMS no pudo traer caen en la cadena de siempre hasta `DOC_UNAVAILABLE` — **nunca** en un «no es tuyo» ni de vuelta a Drive. 28 afirmaciones, 10 roturas demostradas (incluido el manifiesto con `drive` **y** con `drive.file`) y un CANARIO que sale MEDICIÓN CIEGA si el detector dejara de morder |
 | `el-paso-11-ensena-la-firma-del-hijo-elegido.mjs` | drenaje `:08` v1017: que con dos hermanos el paso 11 enseñe el estado de la firma del hijo ELEGIDO —ni sembrado del memo del otro hermano ni leído sin selección— y que dentro de un mismo hijo la sesión siga sin volver a DRAFT. Ejecuta `frontend/src/lib/sesionDeFirma.js` REAL (`sesionDelHijo`, `fundirSesionDeFirma`); que el paso 11 y el contexto lo pidan, por líneas; 19 afirmaciones, 3 roturas |
@@ -1663,7 +1664,7 @@ curl -s "$LOCATION" --max-time 30
 ```
 
 **Forma canónica del cuerpo:** el cuerpo ENTERO es el payload, con los parámetros al nivel superior
-(`{"action":"recognizeFamily","primary_email":"x@y.com","recaptcha_token":"..."}`). ⛔ **No hay
+(`{"action":"sendMagicLink","primary_email":"x@y.com","recaptcha_token":"..."}`). ⛔ **No hay
 anidación bajo `"payload"`** — quien la asume recibe «Missing X required». Los endpoints con verja no
 son probables por `curl` sin un token válido. *(Windows/Schannel: `--ssl-no-revoke` si la red bloquea
 OCSP.)*

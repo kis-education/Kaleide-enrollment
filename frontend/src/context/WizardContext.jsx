@@ -1280,19 +1280,6 @@ export function WizardProvider({ children }) {
     return () => eventos.forEach(e => document.removeEventListener(e, oyente, { capture: true }));
   }, [touchActivity]);
 
-  // D-E18: recognition result from initEnrollmentSession. Survives reloads via
-  // sessionStorage so Step2 can show the "we recognised your family" banner
-  // even after the family resumes from magic link.
-  const [recognition, setRecognitionRaw] = useState(
-    session.recognition || { matched: false, persons: [] }
-  );
-
-  const setRecognition = useCallback((r) => {
-    const safe = (r && typeof r === 'object') ? r : { matched: false, persons: [] };
-    setRecognitionRaw(safe);
-    saveSession({ recognition: safe });
-  }, []);
-
   const setEnrollmentGroupId = useCallback((id) => {
     setEnrollmentGroupIdRaw(id);
     saveSession({ enrollmentGroupId: id });
@@ -2027,7 +2014,6 @@ export function WizardProvider({ children }) {
       resumeToken,   setResumeToken,
       currentStep,   setCurrentStep,
       stepData,      updateStep,
-      recognition,   setRecognition,
       completedSteps, addCompletedStep, removeCompletedStep,
       isStepDirty, markStepSaved,
       registrarBorradorDelPaso, leerBorradorDelPaso,   // 0º.tricies.quintricies — lo tecleado y aún sin guardar

@@ -7,7 +7,7 @@
  * rechazar la petición por venir sin token. El token se consigue, o se lanza `RECAPTCHA_NO_DISPONIBLE` en un
  * tiempo acotado, y volver a intentarlo pide el guion de nuevo.
  *
- * Ejecuta `frontend/src/lib/recaptcha.js` REAL con un navegador de mentira; que las tres pantallas lo piden y
+ * Ejecuta `frontend/src/lib/recaptcha.js` REAL con un navegador de mentira; que las dos pantallas lo piden y
  * lo dicen, por líneas (la batería compila sin clave de Google, así que ahí no se puede ver).
  * Y ejecuta `hayTutoresQueNoVeo` (`lib/tutoresDeLaSolicitud.js`), el criterio con el que el paso 3 decide si
  * puede exigir la custodia; la pantalla la mide el recorrido `segundo-tutor-sin-custodia`.
@@ -21,7 +21,7 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const leer = (r) => fs.readFileSync(path.join(RAIZ, 'frontend', r), 'utf8');
 const BUENO = {
   lib: leer('src/lib/recaptcha.js'), tutores: leer('src/lib/tutoresDeLaSolicitud.js'),
-  portada: leer('src/pages/LandingPage.jsx'), alta: leer('src/pages/ConsentPage.jsx'),
+  portada: leer('src/pages/LandingPage.jsx'),
   repaso: leer('src/pages/steps/Step7Review.jsx'), vinculos: leer('src/pages/steps/Step3Relations.jsx'),
   es: leer('public/locales/es/translation.json'), en: leer('public/locales/en/translation.json'),
 };
@@ -83,7 +83,7 @@ async function medir(f) {
     ok(await pedir(m) === NO, `cuando Google ${q} no se dice`);
   }
 
-  for (const k of ['portada', 'alta', 'repaso']) {
+  for (const k of ['portada', 'repaso']) {
     ok(f[k].includes('await tokenDeRecaptcha(RECAPTCHA_SITE_KEY,'), `${k}: no pide el token a la pieza única`);
     ok(f[k].includes("t('error.recaptcha_no_disponible')"), `${k}: no lo dice`);
     ok(!/grecaptcha/.test(f[k]), `${k}: vuelve a tener su propio cargador`);

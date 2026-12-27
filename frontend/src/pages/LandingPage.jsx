@@ -71,7 +71,7 @@ export default function LandingPage() {
       // WIZ-ENUM (audit 2026-07-27) — UNA SOLA llamada. `sendMagicLink` ya NO
       // distingue "existe / no existe" (ack constante `{sent:true, warm_ticket}`,
       // KAL-10): antes lanzaba "Enrollment group not found" y ESTE cliente
-      // ramificaba sobre ese error para llamar a `initEnrollmentSession` — es decir,
+      // ramificaba sobre ese error para llamar al alta — es decir,
       // la decisión recuperar-vs-crear se tomaba leyendo el propio oráculo. Ahora la
       // decisión vive SERVER-SIDE: el backend recupera si hay grupo (contra
       // `primary_email` Y contra los emails de guardian → findOpenGroupsByGuardianEmail_)

@@ -2,7 +2,6 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Suspense, useEffect, Component } from 'react'
 import { WizardProvider } from './context/WizardContext'
 import LandingPage      from './pages/LandingPage'
-import ConsentPage      from './pages/ConsentPage'
 import WizardPage       from './pages/WizardPage'
 import ResumePage       from './pages/ResumePage'
 import ReportUnsolicitedPage from './pages/ReportUnsolicitedPage'
@@ -88,7 +87,9 @@ function App() {
         <RouteLogger />
         <Routes>
           <Route path="/"                element={<LandingPage />}      />
-          <Route path="/consent"         element={<ConsentPage />}      />
+          {/* La MISMA portada: había dos pantallas para pedir el enlace y la segunda decía si ese
+              correo ya tenía solicitud y quién había detrás (C2c). Una sola pide y una sola contesta. */}
+          <Route path="/consent"         element={<LandingPage />}      />
           <Route path="/apply"           element={<WizardPage />}       />
           <Route path="/resume/:token"   element={<ResumePage />}       />
           <Route path="/report/:token"   element={<ReportUnsolicitedPage />} />
