@@ -1796,8 +1796,9 @@ function _idLinkMemo_(p, groupId, prefijo, calcular) {
   try {
     email = calcular();
   } catch (e) {
+    // ⛔ «No se pudo preguntar» NO se recuerda: guardarlo como «nadie» duraba media hora.
     Logger.log(redact_('[_identidadDelEnlace_] no se pudo identificar el buzón: ' + e.message));
-    email = null;
+    return null;
   }
   try { if (memoKey) CacheService.getScriptCache().put(memoKey, email || '-', IDENTIDAD_MEMO_TTL_S_); } catch (e) { /* best-effort */ }
   return email;
@@ -1954,14 +1955,17 @@ function _bumpLiveStateVersion_(enrollmentGroupId, clases) {
  *
  * @param {string} resumeToken       - el resume_token (recién rotado) del envío
  * @param {string} enrollmentGroupId - ya derivado/validado server-side (KAL-4)
+ * @param {string} [correoDestino]   - el buzón al que se MANDÓ el enlace: la gracia es suya
+ *        (A2 / F-02). Se guarda
+ *        resumido (KAL-11).
  * @private
  */
-function _mintMagicLinkNonce_(resumeToken, enrollmentGroupId) {
+function _mintMagicLinkNonce_(resumeToken, enrollmentGroupId, correoDestino) {
   if (!resumeToken || !enrollmentGroupId) return;
   try { assertValidUuid_(resumeToken, 'resume_token'); } catch (e) { return; }
   CacheService.getScriptCache().put(
     'mlgrace_' + resumeToken,
-    enrollmentGroupId,
+    enrollmentGroupId + (correoDestino ? '|' + _stepUpPersonaKey_(correoDestino) : ''),
     Math.ceil(MAGIC_LINK_GRACE_MS / 1000)
   );
 }
@@ -1976,18 +1980,25 @@ function _mintMagicLinkNonce_(resumeToken, enrollmentGroupId) {
  *
  * @param {string} resumeToken     - resume_token del payload (validado server-side antes)
  * @param {string} expectedGroupId - group derivado del resume_token
+ * @param {Function} identidad     - thunk con el buzón que opera; solo se llama si HAY gracia (la
+ *        gracia es del buzón al que se mandó el enlace). Si no es él, no entra y no se gasta.
  * @returns {boolean}
  * @private
  */
-function _consumeMagicLinkNonce_(resumeToken, expectedGroupId) {
+function _consumeMagicLinkNonce_(resumeToken, expectedGroupId, identidad) {
   if (!resumeToken) return false;
   try { assertValidUuid_(resumeToken, 'resume_token'); } catch (e) { return false; }
   const cache = CacheService.getScriptCache();
   const key   = 'mlgrace_' + resumeToken;
-  const mappedGroup = cache.get(key);
+  const marca = String(cache.get(key) || '').split('|');
+  const mappedGroup = marca[0];
   if (!mappedGroup || mappedGroup !== expectedGroupId) {
     // Inexistente/expirado/usado o de otro grupo → sin gracia. KAL-7: preview ≤8.
     Logger.log(redact_('[DBG stepup] grace_hit=false consumed=false token=' + String(resumeToken).slice(0, 8) + '… group=' + expectedGroupId));
+    return false;
+  }
+  if (marca[1] && _stepUpPersonaKey_(typeof identidad === 'function' ? identidad() : identidad) !== marca[1]) {
+    Logger.log('[DBG stepup] grace_hit=true consumed=false (el enlace se mandó a otro buzón)');
     return false;
   }
   cache.remove(key); // single-use ESTRICTO: el primer click BORRA la marca (no reusable)
@@ -2311,8 +2322,10 @@ function _wzCacheKey_(kind, suffix) {
  * @private
  */
 function _wzN_(n, email) {
+  // ⛔ (A2, auditoría 2026-12-27) SOLO un identificador. Un `n` de texto libre no resuelve a nadie
+  // y no puede ser la clave de la copia de nadie.
   var nTrim = String(n || '').trim();
-  if (nTrim) return nTrim;
+  if (nTrim && _esUuid_(nTrim)) return nTrim;
   var e = String(email || '').trim().toLowerCase();
   if (!e) return '-';
   return 'e:' + Utilities.base64EncodeWebSafe(
@@ -4192,8 +4205,9 @@ function resolveEmailFromLinkParam_(resumeToken, nParam) {
  * de identidad. Precedencia (prioridad `n` > recovered_email):
  *   1. `nParam` (email_id del enlace) → email del guardian resuelto SERVER-SIDE contra BD
  *      (resolveEmailFromLinkParam_). Es la vía canónica: la identidad viaja en el enlace.
- *   2. `clientRecoveredEmail` del payload (compat secundario — F5/sessionStorage; respetado
- *      pero ya NO es la red de seguridad principal).
+ *   2. `clientRecoveredEmail` del payload (compat secundario — F5/sessionStorage), SOLO si es el
+ *      buzón de un tutor de este expediente (`_correoEsDeUnTutorDelExpediente_`) y no llegó un
+ *      `n` bien formado que no resolvió.
  * Devuelve null si ninguno aplica (→ degrada al modelo group-scoped intacto).
  *
  * ②24.bis (2026-08-10) — EL RESPALDO (paso 3) SE PUEDE DESACTIVAR, Y HAY QUE HACERLO PARA
@@ -4225,11 +4239,13 @@ function effectiveRecoveredEmail_(resumeToken, clientRecoveredEmail, nParam, gro
   var fromLink = resolveEmailFromLinkParam_(resumeToken, nParam);
   if (fromLink) return fromLink;
   // 2. Compat secundario: recovered_email del cliente (sessionStorage), si viene.
-  if (clientRecoveredEmail) {
-    try {
-      assertValidEmail_(clientRecoveredEmail, 'recovered_email');
-      return String(clientRecoveredEmail).toLowerCase().trim();
-    } catch (e) { /* malformado → null, cae al fallback 3 */ }
+  //    ⛔ (auditoría 2026-12-27, A2) ES UNA DECLARACIÓN, NO UNA PRUEBA: solo vale si es el buzón
+  //    de un tutor de ESTE expediente. Lo que no lo es se ignora (cae al paso 3).
+  //    ⛔ Y con un `n` bien formado que no resolvió NO se mira: la copia caliente va guardada
+  //    por ese `n` (`_wzN_`), y un mismo `n` no puede valer para dos identidades.
+  if (clientRecoveredEmail && !_esUuid_(nParam) &&
+      _correoEsDeUnTutorDelExpediente_(resumeToken, clientRecoveredEmail, groupHint)) {
+    return String(clientRecoveredEmail).toLowerCase().trim();
   }
   // 3. FALLBACK CANÓNICO "identidad = solicitud + email" (Diego: la identidad NO PUEDE
   //    FALTAR POR CONSTRUCCIÓN). Si la sesión entra solo con el resume_token —recarga de
@@ -4256,6 +4272,48 @@ function effectiveRecoveredEmail_(resumeToken, clientRecoveredEmail, nParam, gro
     }
   } catch (e3) { /* lectura falló → null (group-scoped, comportamiento previo) */ }
   return null;
+}
+
+/** ¿Tiene forma de UUID? Mismo criterio que `assertValidUuid_`, sin lanzar. @private */
+function _esUuid_(valor) {
+  var v = String(valor || '').trim();
+  if (!v) return false;
+  try { assertValidUuid_(v, 'n_email_id'); return true; } catch (e) { return false; }
+}
+
+/**
+ * A2 (auditoría 2026-12-27) — ¿el correo que DECLARA el cuerpo de la petición es el buzón de un
+ * tutor de este expediente? Lo contesta el resolvedor único (`_tutorQueRecupera_` → KMS); aquí no
+ * hay un segundo criterio.
+ *
+ * Cuándo no cuesta un viaje: el correo de quien creó la solicitud está en la cabecera que la puerta
+ * ya leyó; el resto lo suele traer la puerta en su misma pregunta, y un «sí» se recuerda lo que dura
+ * la identidad (`IDENTIDAD_MEMO_TTL_S_`). ⛔ El «no» no se recuerda: un tutor recién declarado no
+ * puede quedarse media hora fuera.
+ *
+ * ⛔ Si no se puede preguntar, LANZA (como `_tutorQueRecupera_`): no es lo mismo que un «no».
+ * @private
+ */
+function _correoEsDeUnTutorDelExpediente_(resumeToken, correoDeclarado, groupHint) {
+  var token = String(resumeToken || '').trim();
+  var correo = String(correoDeclarado || '').toLowerCase().trim();
+  if (!token || !correo) return false;
+  try { assertValidEmail_(correo, 'recovered_email'); } catch (e) { return false; }
+
+  var cabecera = groupHint || _memoCabeceraEjecucion_[_memoCabeceraClave_(token, false)];
+  if (cabecera && String(cabecera.primary_email || '').toLowerCase().trim() === correo) return true;
+
+  var clave = null;
+  try {
+    clave = _claveIdLinkMemo_('idcorreo_', token, '', correo, '');
+    if (CacheService.getScriptCache().get(clave) === '1') return true;
+  } catch (e1) { /* la memoria nunca rompe el camino vivo */ }
+  if (!_tutorQueRecupera_(token, { correo: correo }).tutor) {
+    Logger.log('[A2] el correo declarado no es de un tutor de este expediente (se ignora)');
+    return false;
+  }
+  try { if (clave) CacheService.getScriptCache().put(clave, '1', IDENTIDAD_MEMO_TTL_S_); } catch (e2) { /* best-effort */ }
+  return true;
 }
 
 /**
@@ -4583,7 +4641,7 @@ function sendMagicLink_(p) {
     // `_mintMagicLinkNonce_` se cumple. ⚠️ El ÚNICO caso sin rotación es el expediente **ya
     // enviado** (el KMS lo rechaza por diseño): ahí la gracia va sobre el token vivo, igual que
     // desde siempre hasta el 2026-09-11 — comportamiento restaurado, no puerta nueva.
-    _mintMagicLinkNonce_(tokenToSend, grp.enrollment_group_id);
+    _mintMagicLinkNonce_(tokenToSend, grp.enrollment_group_id, destEmail);
     const langP1 = grp.preferred_language || 'es';
     // WIZARD-TERMINAL P3: el contenido lo gobierna el KMS. Path 1 (single session, p.ej.
     // desde dentro del wizard) → isFirstApp false (sin bloque GDPR).
@@ -4856,7 +4914,7 @@ function sendMagicLink_(p) {
         // ★ «El enlace entra sin esperar» — la gracia se acuña SIEMPRE (punto 5 de la
         // especificación de Diego). Con el margen retirado el token es el recién rotado en
         // todo expediente rotable; el ya ENVIADO va sobre su token vivo, como desde siempre.
-        _mintMagicLinkNonce_(grps[0].resume_token, grps[0].enrollment_group_id);
+        _mintMagicLinkNonce_(grps[0].resume_token, grps[0].enrollment_group_id, p.primary_email);
         // WIZARD-TERMINAL P3: contenido gobernado por el KMS. isFirstApp false (recuperación).
         const resumeUrlR = RESUME_BASE_URL + grps[0].resume_token + (nEmailId ? '?n=' + nEmailId : '');
         _trazaPaso_(trazaCorreo, 'armar_el_enlace', { n_expedientes: 1 });
@@ -4891,7 +4949,7 @@ function sendMagicLink_(p) {
         // ★ «El enlace entra sin esperar» — mismo criterio que la rama de un solo
         // expediente: la gracia se acuña SIEMPRE.
         grps.forEach(g => {
-          _mintMagicLinkNonce_(g.resume_token, g.enrollment_group_id);
+          _mintMagicLinkNonce_(g.resume_token, g.enrollment_group_id, p.primary_email);
         });
         // WIZARD-TERMINAL P3: la lista de enlaces la pre-renderiza el wizard en UN placeholder;
         // el resto del contenido (saludo, footer) lo gobierna el KMS. El report link usa el
@@ -6719,7 +6777,6 @@ function getAdmissionState_(p) {
   // Magic-link grace (IDENTITY-FROM-LINK): anclada al resume_token recién rotado
   // (mlgrace_<resume_token>); single-use, 10 min → consume + marca fresco. Si no hay
   // marcador, REPORTAMOS la frescura vigente del grupo (no la cambiamos).
-  let stepUpFresh = _consumeMagicLinkNonce_(p && p.resume_token, id);
   // ②24 — de qué buzón es la marca (UN SOLO resolvedor, con memoria).
   //
   // ★ 0º.octies (2026-08-21) — se resuelve PEREZOSAMENTE, y esto es lo único que cambió aquí.
@@ -6737,6 +6794,7 @@ function getAdmissionState_(p) {
     if (!_identidadHecha) { _identidadValor = _identidadDelEnlace_(p, id); _identidadHecha = true; }
     return _identidadValor;
   };
+  let stepUpFresh = _consumeMagicLinkNonce_(p && p.resume_token, id, identidadDelBuzon);
   const paginaViva = _huellaDePagina_(p);
   let stepUpRestanteS = 0;
   let stepUpCierre = 'INACTIVIDAD';
@@ -7582,6 +7640,12 @@ function sendVerificationCode_(p) {
     // respuesta correcta es no darle una forma ambigua, no aflojarlo.
     personaEmail = _identidadDelEnlace_(p, enrollmentGroupId);
     primary_email = personaEmail;
+    // ⛔ (A2) Dijo quién es y no se ha podido comprobar: no se manda el código a otro buzón.
+    if (!personaEmail && p && p.resume_token && (p.n || p.recovered_email)) {
+      const errId = new Error('No se pudo comprobar el enlace ahora mismo; inténtalo de nuevo en un momento');
+      errId.code = 'KMS_UNREACHABLE';
+      throw errId;
+    }
     // ②17 (2026-08-23) — el respaldo del respaldo pasa por el lector ÚNICO cuando puede.
     //
     // CON `resume_token` —el camino que recorren las dos pantallas vivas
@@ -11840,9 +11904,9 @@ function hydrateSession_(p) {
   //      lo no-PII (estructura + admission + lookups + versión) con pii_gated:true; la PII
   //      (persons/relations/documents/responses + billing) NUNCA cruza al cliente antes
   //      del OTP. El wizard backend (trusted) sí recibe todo del KMS, pero lo filtra.
-  const graceOk = _consumeMagicLinkNonce_(p && p.resume_token, groupId);
   // ②24 — la marca es del buzón que operó, no del expediente entero (un solo resolvedor).
   const personaEmail = _identidadDelEnlace_(p, groupId);
+  const graceOk = _consumeMagicLinkNonce_(p && p.resume_token, groupId, personaEmail);
   const paginaViva = _huellaDePagina_(p);
   const discMarcaHyd = _discriminadorDeMarca_(p);   // ★ D213 — la ranura de este tutor
   if (graceOk) _markStepUpFresh_(groupId, 'GRACE', personaEmail, paginaViva, discMarcaHyd);
@@ -11879,7 +11943,9 @@ function hydrateSession_(p) {
       eCab.code = 'INTERNAL_ERROR';
       throw eCab;
     }
-    const group = consultaCab.fila;
+    // ⛔ (A2) Sin el código no se dice de quién es la solicitud. El navegador no lo usa en esta rama.
+    const group = consultaCab.fila ? Object.assign({}, consultaCab.fila) : null;
+    if (group) { delete group.primary_email; delete group.requester_person_id; }
     return {
       group,
       enrollments:    [],
@@ -12895,7 +12961,7 @@ function acunarGraciaDeEnlace_(p) {
   } catch (e) { return { ok: false, reason: 'BAD_REQUEST' }; }
 
   try {
-    _mintMagicLinkNonce_(resumeToken, groupId);
+    _mintMagicLinkNonce_(resumeToken, groupId, (v.event && v.event.correo_del_tutor) || null);
     _dejarElClicSinLlamadas_(resumeToken, v.event && v.event.lang,
       { correo: (v.event && v.event.correo_del_tutor) || null });
   } catch (e) {

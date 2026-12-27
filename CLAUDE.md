@@ -428,6 +428,10 @@ revalida token/TTL/abandonada/guardián en CADA proxy, acierte o no la memoria l
 
 Un solo sitio resuelve qué buzón opera: `_identidadDelEnlace_` → `effectiveRecoveredEmail_`
 (precedencia `n` del enlace **>** `recovered_email` del cliente **>** `primary_email`).
+⛔ **`recovered_email` es una DECLARACIÓN, no una prueba**: solo vale si es el buzón de un tutor de ESE
+expediente (`_correoEsDeUnTutorDelExpediente_` → el resolvedor del KMS; su «sí» se recuerda, su «no» y
+un fallo no) y si no llegó un `n` bien formado que no resolvió. Lo que no vale cae al respaldo; y si no
+se pudo preguntar, `sendVerificationCode_` no manda el código a otro (`KMS_UNREACHABLE`).
 
 | Uso | ¿Respaldo? | Por qué |
 |---|---|---|
@@ -597,7 +601,9 @@ programa.»*
 - ⛔ **`n` JAMÁS se cree a ciegas**: se busca **solo dentro del expediente del token** (KAL-4 por
   construcción) y ha de resolver a tutor. ⛔ **No es un bearer**: no autoriza por sí solo.
 - ⛔ **NUNCA se reintroduce una columna dedicada** para la identidad de recuperación (vetada).
-- La gracia que salta el código se ancla al **`resume_token` recién rotado**, nunca a `n`.
+- La gracia que salta el código se ancla al **`resume_token` recién rotado** **y al buzón al que se
+  MANDÓ el enlace** (`_mintMagicLinkNonce_(token, grupo, destino)`, resumido): otro tutor ni la usa ni
+  la gasta. ⛔ Una emisión nueva dice SIEMPRE a qué buzón va.
 - `email_id` **no depende del tutor**: casa por el valor del correo, así que sigue habiendo `n` para
   correos que no resuelven a tutor — cambiarlo dejaría enlaces sin `n`.
 
@@ -1484,6 +1490,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-enlace-viejo-no-muere-hasta-que-salga-el-nuevo.mjs` | que **una familia nunca se quede sin enlace válido por un correo que no salió**: el envío que sale deja el enlace rotado, el que falla lo deja como estaba (las dos ramas, y los N de un correo multi), y el ack constante de la rama pública no cambia según si el correo salió |
 | `el-segundo-hermano-tambien-firma.mjs` | `CLI 467`: que **la copia rápida del pulso no sea CIEGA al hijo elegido** — esa entrada guarda `signing_context`, que es de UN hijo, y servírsela a otro hermano le enseña al tutor los permisos de uno y los registra a nombre del otro. Afirma, ejecutando `getAdmissionState_` REAL con una caché en memoria: sin selección la clave es **byte a byte** la de hoy (el calentamiento del enlace sigue sirviendo), con selección dos hijos **no comparten entrada**, una forma mala NO entra en la clave (KAL-5 capa 1) y el buzón sigue dentro (②24); un acierto **nunca** devuelve el contexto de otro hijo |
 | `el-aviso-de-salud-sabe-que-tabla-cayo.mjs` | `2026-09-16-la-salud-no-se-recupera`: que el paso de Salud avise de «no se pudo cargar» **solo** si cayó una tabla de salud/NEAE o el lote entero (`person_subreads` a secas), y no si cayó nacionalidad, documentos, idiomas, direcciones o colegios previos; un nombre fino desconocido **avisa** (falla hacia avisar). Importa `frontend/src/lib/cargaDegradada.js` REAL; tres roturas demostradas |
+| `el-codigo-solo-va-a-un-buzon-de-la-solicitud.mjs` | ② seguridad: que el código de un solo uso solo salga hacia un buzón de un tutor de esa solicitud, que la entrada sin código sea del buzón al que se mandó el enlace, y que sin el código no se diga el correo de quien la creó. Detalle y roturas: cabecera del script |
 | `el-asistente-no-toca-drive.mjs` | `CLI 470`: que **ni un camino vivo escriba ni lea Drive, y que el manifiesto se quede SIN ningún permiso de Drive** —ni `drive`, ni `drive.file`—. Instala un `DriveApp` que **MUERDE** (un `Proxy` que lanza y apunta ante cualquier propiedad) y EJECUTA `uploadDocument_` y `getDocument_`, así que «no toca Drive» se MIDE en vez de buscarse con un `grep`; afirma además que los BYTES viajan al KMS en el MISMO viaje que la ficha, que la ficha NO declara dónde aterrizan, que una subida sin contenido se NOMBRA (`DOCUMENTO_SIN_CONTENIDO`) en vez de confirmarse, que los bytes se PIDEN con `con_bytes` sin un viaje más, que lo servido conserva los seis campos de DOC-BYTES, que el nombre que sale no es un UUID, y que unos bytes que el KMS no pudo traer caen en la cadena de siempre hasta `DOC_UNAVAILABLE` — **nunca** en un «no es tuyo» ni de vuelta a Drive. 28 afirmaciones, 10 roturas demostradas (incluido el manifiesto con `drive` **y** con `drive.file`) y un CANARIO que sale MEDICIÓN CIEGA si el detector dejara de morder |
 | `el-paso-11-ensena-la-firma-del-hijo-elegido.mjs` | drenaje `:08` v1017: que con dos hermanos el paso 11 enseñe el estado de la firma del hijo ELEGIDO —ni sembrado del memo del otro hermano ni leído sin selección— y que dentro de un mismo hijo la sesión siga sin volver a DRAFT. Ejecuta `frontend/src/lib/sesionDeFirma.js` REAL (`sesionDelHijo`, `fundirSesionDeFirma`); que el paso 11 y el contexto lo pidan, por líneas; 19 afirmaciones, 3 roturas |
 | `el-registro-no-ensena-lo-que-escribe-una-familia.mjs` | que el registro del navegador (panel y consola) no enseñe ningún dato que escriba un tutor ni el código de un solo uso, y siga diciendo qué pasó: sale lo DECLARADO técnico (`frontend/src/logger.js`) y lo demás como forma. Detalle y roturas: cabecera del script |

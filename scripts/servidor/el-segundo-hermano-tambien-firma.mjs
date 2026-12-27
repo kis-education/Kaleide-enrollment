@@ -138,7 +138,7 @@ function cargar(retoques) {
         enrollment_group_id: GID, resume_token: TOK, primary_email: CORREO,
         created_at: new Date().toISOString(), submitted_at: new Date().toISOString(),
         abandoned_at: null, school_id: 'KIS',
-      }, identidad: { ok: true, correo: CORREO, tutor: GUARD, email_id: 'n-1' } };
+      }, identidad: { ok: true, correo: CORREO, tutor: GUARD, email_id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1' } };
     }
     if (accion === 'enr.estadoDeLaAdmision') {
       return {
@@ -168,7 +168,7 @@ function cargar(retoques) {
         admision_resuelta: true,
       };
     }
-    if (accion === 'enr.tutorQueRecupera') return { ok: true, correo: CORREO, tutor: GUARD, email_id: 'n-1' };
+    if (accion === 'enr.tutorQueRecupera') return { ok: true, correo: CORREO, tutor: GUARD, email_id: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1' };
     // ★ CLI 468 — el paquete de firma. `enr.ficheroDelExpediente` contesta «no es un documento
     // subido por la familia» (sin `fichero`) para que `getDocument_` llegue al camino del
     // paquete, que es el que esta ampliación mide.
@@ -190,7 +190,7 @@ function cargar(retoques) {
 
 /** El payload del pulso tal y como lo manda `WizardPage` al elegir un hijo. */
 const pulso = (sel) => {
-  const p = { resume_token: TOK, n: 'n-1', pv: 'pagina-viva-1' };
+  const p = { resume_token: TOK, n: 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', pv: 'pagina-viva-1' };
   if (sel !== undefined && sel !== null) p.selected_enrollment_id = sel;
   return p;
 };
@@ -215,7 +215,7 @@ function correr(retoques) {
 
   // ── (B) LA CLAVE DE LA COPIA ─────────────────────────────────────────────────────────
   {
-    const hoy = GID + '_' + ctx._wzN_('n-1', CORREO);
+    const hoy = GID + '_' + ctx._wzN_('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', CORREO);
     afirmar(ctx._sufijoCopiaDelPulso_(GID, pulso()) === hoy,
       '(B) SIN selección, el sufijo de la clave es BYTE A BYTE el de hoy (el calentamiento sigue sirviendo)');
     const k1 = ctx._sufijoCopiaDelPulso_(GID, pulso(H1));
@@ -227,7 +227,7 @@ function correr(retoques) {
     afirmar(ctx._sufijoCopiaDelPulso_(GID, pulso('no-soy-un-uuid')) === hoy,
       '(B) una selección con forma mala NO entra en la clave: se comporta como ausente');
     // ②24 — el buzón sigue dentro: es una frontera de PRIVACIDAD entre tutores.
-    const otroTutor = { resume_token: TOK, n: 'n-2', selected_enrollment_id: H2 };
+    const otroTutor = { resume_token: TOK, n: 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', selected_enrollment_id: H2 };
     afirmar(ctx._sufijoCopiaDelPulso_(GID, otroTutor) !== k2,
       '(B) ②24: el buzón sigue dentro de la clave — dos tutores del mismo hijo NO comparten entrada');
   }
@@ -314,7 +314,7 @@ function correr(retoques) {
   // ── (F) LOS BYTES: el segundo hermano recibe SU carta, no la de su hermano ────────────
   {
     // El tutor ya acreditó su buzón (si no, `getDocument_` corta en el gate de step-up).
-    ctx._markStepUpFresh_(GID, 'arnes', CORREO, 'pagina-viva-1', 'n-1');
+    ctx._markStepUpFresh_(GID, 'arnes', CORREO, 'pagina-viva-1', 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1');
     const pedir = (sel, file) => {
       const p = pulso(sel);
       p.file_id = file;
