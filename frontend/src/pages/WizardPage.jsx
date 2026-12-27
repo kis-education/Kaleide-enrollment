@@ -47,7 +47,7 @@ export default function WizardPage() {
     clearSession,
     completedSteps, addCompletedStep, removeCompletedStep,
     isStepDirty, markStepSaved,
-    setPendingSave, enqueueSave, hasPendingSave, saveState,
+    enqueueSave, hasPendingSave, saveState,
     leerBorradorDelPaso,                     // 0º.tricies.quintricies — lo tecleado y aún sin guardar
     hasUploadInFlight,                                             // 0º.quindecies — el pulso se aparta mientras sube un documento
     validationError, setValidationError,                          // UX-1 aviso sticky
@@ -613,7 +613,7 @@ export default function WizardPage() {
             // el modal de reintento). Cubre el F5 a mitad de ventana, donde el espejo
             // local (sembrado a 10 min completos en hydrate) sobrevivía al servidor.
             revokeStepUpFresh();
-            setStepUpPending({ stepKey, data, extra });
+            setStepUpPending({ stepKey, data, extra, paso: pasoParaLaEtiqueta });
             throw err;
           }
           // CLI PHONE-E164: rechazo estructurado de formato de teléfono (defensa
@@ -628,7 +628,7 @@ export default function WizardPage() {
           showToast(t('wizard.save_failed'));
           throw err; // surface al drenaje de la cola — submit lo maneja con gracia
         }
-      }, { que: queSeGuarda });
+      }, { que: queSeGuarda, clave: stepKey });
     } else {
       log.warn('WizardPage: skipping saveStep', { enrollmentGroupId, stepKey, dirty: needsSave });
     }
@@ -699,7 +699,7 @@ const handleNext = async (stepKey, data, extra = null) => {
     // persons→relations: el save de relaciones se ejecuta tras el de personas, que
     // ya estampó el personIdMap). La navegación avanza al instante; el indicador
     // "Guardando…/Todo guardado/Error" (saveState) cubre el estado. El submit final
-    // (Step7Review) sí espera el drenaje de la cola (awaitPendingSave).
+    // (Step7Review) sí espera el drenaje de la cola (drenarGuardados).
 
     encolarGuardadoDelPaso(stepKey, data, extra, currentStep);
     // Note: setSaving / "Guardando..." indicator is now driven by hasPendingSave
@@ -714,42 +714,13 @@ const handleNext = async (stepKey, data, extra = null) => {
 
   // DL-E39: reintenta el saveStep que disparó STEPUP_REQUIRED, ahora que el
   // step-up está fresco server-side. NO re-avanza la UI (handleNext ya avanzó
-  // optimistamente); sólo re-emite la persistencia del paso pendiente.
-  const retryStepUpSave = async () => {
+  // optimistamente); sale por el MISMO guardado de siempre, que también reenvía lo que
+  // otros pasos no hubieran podido guardar mientras faltaba el código.
+  const retryStepUpSave = () => {
     if (!stepUpPending) return;
-    const { stepKey, data, extra } = stepUpPending;
+    const { stepKey, data, extra, paso } = stepUpPending;
     setStepUpPending(null);
-    if (!(enrollmentGroupId && stepKey)) return;
-    const savePromise = (async () => {
-      try {
-        const saveResult = await gasCall('saveStep', {
-          resume_token:        resumeToken,
-          enrollment_group_id: enrollmentGroupId,
-          application_id:      enrollmentGroupId,
-          step:                stepKey,
-          payload:             data,
-          ...identidadDelEnlace({ n: recoveryNonce, recoveredEmail: effectiveRecoveredEmail }), // ②24
-          ...(extra || {}),   // CLI 8: preserva sole_guardian_attestation en el reintento
-        });
-        log.success(`WizardPage: saveStep "${stepKey}" OK (step-up retry)`, saveResult?._debug || {});
-        if (stepKey === 'persons' && saveResult?._debug?.personIdMap?.length) {
-          const map = {};
-          saveResult._debug.personIdMap.forEach(({ _uid, person_id }) => { if (_uid) map[_uid] = person_id; });
-          const updated = data.map(p => ({ ...p, person_id: p.person_id || (p._uid && map[p._uid]) || undefined }));
-          updateStep('persons', updated);
-        }
-        markStepSaved(stepKey, data);
-      } catch (err) {
-        if (err?.code === 'STEPUP_REQUIRED' || /STEPUP_REQUIRED/.test(err?.message || '')) {
-          revokeStepUpFresh(); // #30: re-sincroniza el espejo local con la verdad del servidor
-          setStepUpPending({ stepKey, data, extra });
-          return;
-        }
-        log.warn(`WizardPage: saveStep "${stepKey}" failed (step-up retry)`, { message: err.message });
-        showToast(t('wizard.save_failed'));
-      }
-    })();
-    setPendingSave(savePromise);
+    encolarGuardadoDelPaso(stepKey, data, extra, paso);
   };
 
   const handleBack = () => {

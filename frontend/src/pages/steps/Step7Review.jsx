@@ -515,7 +515,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
   const { t, i18n }  = useTranslation();
   const navigate     = useNavigate();
   const lang         = i18n.language?.startsWith('en') ? 'en' : 'es';
-  const { enrollmentGroupId, resumeToken, stepData, awaitPendingSave, hasPendingSave, isSubmitted, setIsSubmitted,
+  const { enrollmentGroupId, resumeToken, stepData, drenarGuardados, hasPendingSave, isSubmitted, setIsSubmitted,
           enqueueSave, setSubmitError, setValidationError, recoveryNonce, recoveredEmail,
           isStepUpFresh, markStepUpFresh, setCurrentStep, removeCompletedStep,
           programaDeLaSolicitud } = useWizard(); // UX-3 + UX-1 + ②24 + ②27 + D181
@@ -712,9 +712,12 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     //    Si el reCAPTCHA o la red fallan aquí, NO asumimos un submit que ni arrancó —
     //    error inline normal, sin estado optimista.
     try {
-      if (hasPendingSave) {
-        try { await awaitPendingSave(); }
-        catch (_) { /* errors already toasted */ }
+      // Enviar cierra la edición: lo que no se haya guardado se quedaría fuera para siempre.
+      const sinGuardar = await drenarGuardados();
+      if (sinGuardar) {
+        setErr(t('step7.sin_guardar', { pasos: sinGuardar }));
+        setSubmitting(false);
+        return;
       }
       if (RECAPTCHA_SITE_KEY) {
         const token = await tokenDeRecaptcha(RECAPTCHA_SITE_KEY, 'submit');
@@ -776,7 +779,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
       ],
     };
 
-    // Factory RE-EJECUTABLE (retryLastSave la re-lanza tal cual desde lastFailedSaveRef):
+    // Factory RE-EJECUTABLE (retryLastSave la re-lanza tal cual):
     // lanza la operación COMPLETA cada vez. Éxito → estado enviado consolidado
     // (isSubmitted=true, aviso limpio). Fallo → ROLLBACK del estado optimista
     // (setIsSubmitted(false) re-habilita edición) + flag de aviso global; RE-LANZA el error
@@ -796,7 +799,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     setSubmitError(false);
     setIsSubmitted(true);        // optimista: bloquea edición (Edit-lock post-submit, CLI 26)
     setSubmitting(false);
-    enqueueSave(submitFactory);  // background → saveState 'saving' → 'idle' | 'error'
+    enqueueSave(submitFactory, { clave: 'envio', acto: true });  // background → saveState 'saving' → 'idle' | 'error'
     navigate('/confirmation');   // navegación inmediata, sin esperar al submit
   };
 

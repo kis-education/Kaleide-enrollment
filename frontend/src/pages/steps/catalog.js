@@ -28,7 +28,7 @@
 //                  - 'act':    el paso PERSISTE vía su propio endpoint de acto
 //                    (saveBillingInfo / submitGdprConsents / confirmReview /
 //                    initiateSigningSession), también en BACKGROUND vía la MISMA cola
-//                    (setPendingSave → enqueueSave) → la MISMA nube global. El acto
+//                    (enqueueSave) → la MISMA nube global. El acto
 //                    decide la identidad del firmante server-side (KAL-4). Regla de
 //                    oro del acto: fallo VISIBLE inline, jamás éxito falso.
 //                  - 'none':   paso sin persistencia propia (review pre-submit, sign

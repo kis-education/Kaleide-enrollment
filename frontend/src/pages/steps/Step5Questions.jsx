@@ -173,7 +173,7 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
     // se encola una factory RE-EJECUTABLE por el carril global (saveState → SaveIndicator:
     // "Guardando…/Error+Reintentar") y se navega al instante SIN await. El contrato del
     // payload NO cambia. En error la respuesta NO se pierde: enqueueSave marca
-    // saveState='error' y guarda la factory en lastFailedSaveRef → SaveIndicator ofrece
+    // saveState='error' y recuerda la factory → SaveIndicator ofrece
     // "Reintentar" (retryLastSave re-encola ESTA misma factory). Por eso la factory NO
     // lleva `.catch` que trague el error: debe propagarlo a la cola.
     if (rows.length && enrollmentGroupId) {

@@ -22,7 +22,7 @@ import LockedBanner from './LockedBanner';
  *     (SaveIndicator en la barra superior, gobernada por saveState de WizardContext).
  *     El botón "Continuar" NUNCA muestra "Guardando…" ni se bloquea por un save en
  *     vuelo — la navegación es no-bloqueante (WPERF-1). Los actos de firma (8-10)
- *     persisten vía la MISMA cola FIFO (setPendingSave → enqueueSave) → la MISMA nube.
+ *     persisten vía la MISMA cola FIFO (enqueueSave) → la MISMA nube.
  *   - Errores de acto INLINE: `error` se pinta bajo el cuerpo (regla de oro del acto:
  *     fallo visible, jamás éxito falso).
  *   - Validación: `validationError` global (sticky) la pinta WizardPage arriba; el

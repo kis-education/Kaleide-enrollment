@@ -201,7 +201,7 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
         if (isStepUpRequiredError(e)) log.warn('Step9Gdpr: submitGdprConsents requires step-up (queued)');
         else log.error('Step9Gdpr: submitGdprConsents failed (background)', { message: e.message });
         throw e;
-      }));
+      }), { que: t(stepLabelKey('s_gdpr')), clave: `s_gdpr:${selectedEnrollmentId || ''}` });
     onAdvance(); // avance optimista inmediato
   };
 

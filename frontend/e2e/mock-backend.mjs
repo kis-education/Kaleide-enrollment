@@ -1421,7 +1421,9 @@ export function createDispatcher(scenario, record) {
     saveResponses: () => (scenario.respuestasRechazadas
       ? { ok: false, error: { code: 'PARTE_YA_ENVIADA', message: 'este tutor ya envió su parte (simulado)' } }
       : { ok: true, saved: true, job_id: trabajoApuntado() }),
-    saveNeae:      () => ({ ok: true, saved: true, job_id: trabajoApuntado() }),
+    saveNeae:      () => (scenario.neaeFalla
+      ? { ok: false, error: { code: 'E2E_FORCED', message: 'fallo simulado' } }
+      : { ok: true, saved: true, job_id: trabajoApuntado() }),
 
     // ── 18.bis.84 · ¿CÓMO ACABÓ EL TRABAJO QUE SE APUNTÓ? ────────────────────────────
     // Forma copiada del contrato: `{trabajos:[{job_id, estado, motivo, descartes}]}`, en el

@@ -250,7 +250,7 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
         } else log.error('Step10Review: confirmReview failed (background)', { message: e.message });
         throw e;
       }),
-    }), { que: t(stepLabelKey('s_review')) });
+    }), { que: t(stepLabelKey('s_review')), clave: `s_review:${selectedEnrollmentId || ''}` });
     onAdvance(); // avance optimista inmediato
   };
 

@@ -30,9 +30,16 @@ export function fechaDeNacimientoImposible(valor, ahora, antesDeNacer = false) {
  * @returns {number|null}
  */
 export function anosCumplidos(valor, ahora = new Date()) {
+  const edad = edadCumplida(valor, ahora);
+  return edad && edad.anos;
+}
+
+/** Lo mismo con los meses cumplidos desde el último cumpleaños: `{anos, meses}` o `null`. */
+export function edadCumplida(valor, ahora = new Date()) {
   const f = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor || ''));
   if (!f) return null;
-  const mes = ahora.getMonth() + 1 - Number(f[2]);
-  const antes = mes < 0 || (mes === 0 && ahora.getDate() < Number(f[3]));
-  return ahora.getFullYear() - Number(f[1]) - (antes ? 1 : 0);
+  const total = (ahora.getFullYear() - Number(f[1])) * 12 + ahora.getMonth() + 1 - Number(f[2])
+    - (ahora.getDate() < Number(f[3]) ? 1 : 0);
+  const anos = Math.floor(total / 12);
+  return { anos, meses: total - anos * 12 };
 }

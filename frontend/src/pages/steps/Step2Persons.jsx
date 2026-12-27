@@ -12,7 +12,7 @@ import { validatePhone } from '../../utils/phone';
 import { parseBool, preparePersonForUI, preparePersonsForUI, deriveSameAddressFlags, addressIsEmpty_, ADDRESS_FIELDS } from './personShape';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { cuantosTutores } from '../../lib/tutoresDeLaSolicitud';
-import { fechaDeNacimientoImposible } from '../../lib/fechaDeNacimiento';
+import { fechaDeNacimientoImposible, edadCumplida } from '../../lib/fechaDeNacimiento';
 import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor } from '../../api';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
@@ -734,11 +734,12 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
           <input type="date" className={'form-control' + (inv('date_of_birth') ? ' is-invalid' : '')} aria-invalid={inv('date_of_birth') ? 'true' : undefined}
             data-testid={`nacimiento-${_pk}`} value={person.date_of_birth} onChange={e => u('date_of_birth', e.target.value)} />
           {/* La edad solo se dice de quien ha nacido: con una fecha que no ha llegado salía en negativo. */}
-          {isApplicant && person.date_of_birth && new Date(person.date_of_birth) <= new Date() && (() => {
-            const ms = Date.now() - new Date(person.date_of_birth);
-            const yrs = Math.floor(ms / (365.25 * 24 * 3600 * 1000));
-            const mos = Math.floor((ms % (365.25 * 24 * 3600 * 1000)) / (30.44 * 24 * 3600 * 1000));
-            return <div className="form-text">{yrs}y {mos}m</div>;
+          {isApplicant && (() => {
+            const edad = edadCumplida(person.date_of_birth);
+            if (!edad || edad.anos < 0) return null;
+            return <div className="form-text" data-testid={`edad-${_pk}`}>
+              {t('edad.anos', { count: edad.anos })}, {t('edad.meses', { count: edad.meses })}
+            </div>;
           })()}
         </div>
         <div className="col-md-3">
@@ -985,7 +986,7 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
           <h6 style={{ color: 'var(--muted)' }}>{t('applicant.prev_schools')}</h6>
           {(() => {
             const birthYear = person.date_of_birth
-              ? new Date(person.date_of_birth).getFullYear() : null;
+              ? Number(String(person.date_of_birth).slice(0, 4)) : null;
             const dobMissing = !birthYear;
             return (
               <>

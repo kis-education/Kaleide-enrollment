@@ -688,11 +688,9 @@ const GAS_ENDPOINT = import.meta.env.VITE_GAS_ENDPOINT;
 // ── UN SOLO SITIO AVISA DE QUE EL SERVIDOR ACEPTÓ UNA ESCRITURA ───────────────────────
 // El aviso rojo «no se pudo guardar» dependía de UNA sola puerta: el final feliz de la
 // cola de guardado (`WizardContext.enqueueSave`). Todo lo que persiste SIN pasar por esa
-// cola dejaba el rojo encendido para siempre aunque el dato ya estuviera a salvo. MEDIDO
-// contra `origin/main` el 2026-08-09 — tres caminos vivos que guardan de verdad y no la
-// tocan: subir un documento (`pages/steps/Step6Documents.jsx:66`), guardar las NEAE
-// (`pages/steps/Step4Health.jsx:397`) y quitar a alguien del expediente
-// (`lib/quitar.js:62`). Es exactamente lo que le pasó a Diego: «si al final guarda por
+// cola dejaba el rojo encendido para siempre aunque el dato ya estuviera a salvo: subir un
+// documento (`pages/steps/Step6Documents.jsx`) y quitar a alguien del expediente
+// (`lib/quitar.js`) guardan de verdad y no la tocan. Es exactamente lo que le pasó a Diego: «si al final guarda por
 // otro lado, la barra se queda».
 //
 // Aquí NO se decide nada: este módulo solo EMITE «el servidor aceptó una escritura».

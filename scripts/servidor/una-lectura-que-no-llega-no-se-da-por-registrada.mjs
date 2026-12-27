@@ -72,7 +72,7 @@ async function medir(f) {
   linea('el paso 10 dice el documento que no cargó', PASO10, /docsSinCargar\[current\.file_id\] \?/)
   linea('el paso 10 deja volver a pedir el paquete', PASO10, /setLoadErr\(''\); setAttempt\(0\); setReloadKey/)
   linea('en la pestaña solo se guarda lo que consta', CTX, /saveSession\(\{ reviewConfirmadosLocales: paraGuardar\(next\) \}\)/)
-  linea('el trabajo que falla después lo retira', CTX, /apuntado\.reintento\.alFallar\(\)/)
+  linea('el trabajo que falla después lo retira', CTX, /apuntado\.envio\.fn\.alFallar\(\)/)
   linea('el paso 10 se reabre', PAGINA, /if \(lecturasSinLlegar\) removeCompletedStep\(/)
   linea('los hijos resueltos descuentan las que fallaron', PAGINA, /sinLecturasFallidas\(resueltosEnSesion, reviewConfirmadosLocales\)/)
   linea('el paso 11 lo dice', PASO11, /if \(sinLlegar\.length\) \{/)

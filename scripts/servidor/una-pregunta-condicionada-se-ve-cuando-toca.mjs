@@ -121,7 +121,7 @@ async function medir(retoques = []) {
 }
 
 const ROTURAS = [
-  ['la edad vuelve a llevar decimales', [['edad', 'return ahora.getFullYear() - Number(f[1]) - (antes ? 1 : 0);', 'return (ahora - new Date(valor)) / (365.25 * 864e5);']], /once años y medio, «de 3 a 11»/],
+  ['la edad vuelve a llevar decimales', [['edad', 'return edad && edad.anos;', 'return edad && (ahora - new Date(valor)) / (365.25 * 864e5);']], /once años y medio, «de 3 a 11»/],
   ['un «O» se lee como «Y»', [['cond', "primero(miembros, ['SI', 'NO_CONSTA', 'PENDIENTE', 'NO'])", "primero(miembros, ['NO', 'PENDIENTE', 'NO_CONSTA', 'SI'])"]], /«O»: la primera/],
   ['un «NO» enseña lo que falta por contestar', [['cond', "miembros[0] === 'NO' ? 'SI' : miembros[0]", "'SI'"]], /«NO», sin contestar/],
   ['las casillas se comparan enteras', [['cond', 'opciones || Array.isArray(actual) ? opcionesMarcadas(actual, opciones)', 'false ? []']], /la marcó con otra/],

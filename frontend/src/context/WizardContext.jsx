@@ -3,6 +3,7 @@ import * as log from '../logger';
 import { preparePersonsForUI } from '../pages/steps/personShape';
 import { formaDeDocumentosDelPaso_ } from '../pages/steps/documentShape';  // 0º.tricies.quindecies: el baseline de documentos con la MISMA forma que produce el paso 6
 import i18n from '../i18n';                                   // DL-C-B (g): locale UI para sembrar el catálogo de preguntas del hydrate
+import { crearGuardadosFallidos } from '../lib/guardadosFallidos';
 import { purgeQuestionsCache, primeLookups, primeQuestions, getDocumentBytes, purgeDocumentBytesCache, alConfirmarEscritura, estadoDelGuardado, refrescarVentana } from '../api';  // 18.bis.84: preguntar cómo acabaron los guardados que el KMS dejó apuntados; WIZARD-PERF-CACHE-SKELETON: purgar cache de preguntas al limpiar sesión; DL-B: sembrar lookups del hydrate consolidado; DL-C-B: sembrar questions del hydrate; STEP10-VIEWER: bytes del paquete contractual → cache de object URLs del contexto
 import { delServidor } from '../lib/consentimientosGuardados';
 import { laSaludNoCargo } from '../lib/cargaDegradada';       // `2026-09-16-la-salud-no-se-recupera`: el aviso de salud solo salta si cayó una tabla de SALUD/NEAE (o el lote entero)
@@ -309,19 +310,14 @@ export function WizardProvider({ children }) {
   // de fondo falla, el rollback revierte isSubmitted y este flag dispara el aviso global
   // (toast visible en cualquier ruta, incl. /confirmation). Se limpia al reintentar OK.
   const [submitError, setSubmitError] = useState(false);
-  // WPERF-1 criterio 3: referencia a la ÚLTIMA save factory que falló, para que el
-  // SaveIndicator pueda ofrecer "Reintentar" y re-encolarla. Se limpia cuando la cola
-  // drena sin errores. NOTA: solo re-ejecutable si la factory re-lanza la operación
-  // (los saves /apply via enqueueSave(factory) lo hacen); un setPendingSave(promise)
-  // ya iniciada re-resolvería la misma promesa settleada — los saves de paso usan
-  // factories, que es el caso que cubre el botón.
-  const lastFailedSaveRef = useRef(null);
-  // Nombre en llano de lo que falló, para reponerlo tal cual al reintentar.
-  const lastFailedQueRef = useRef('');
+  // Los guardados que no han entrado, TODOS y en su orden (`lib/guardadosFallidos.js`): los reenvía
+  // «Reintentar», el siguiente guardado que salga y cualquier escritura que el servidor acepte.
+  // La factory tiene que relanzar la operación entera: una promesa ya resuelta no se puede reenviar.
+  const guardadosFallidosRef = useRef(null);
+  if (!guardadosFallidosRef.current) guardadosFallidosRef.current = crearGuardadosFallidos();
   // ── 18.bis.85 · UN RECHAZO DEFINITIVO SIGUE EN PIE AUNQUE OTRA COSA SÍ SE GUARDE ─────
   // `{que, codigo}` del último rechazo que el servidor repetiría idéntico, o `null`.
-  // Los fallos NORMALES los tapa el propio reintento: mientras algo siga sin entrar, la
-  // cola lo vuelve a mandar y el aviso se mantiene solo. Un rechazo definitivo NO se
+  // Los fallos NORMALES se quedan en `guardadosFallidosRef` hasta que entran. Un rechazo definitivo NO se
   // reintenta —ése es el arreglo— y entonces el final feliz del SIGUIENTE guardado
   // (`pendingCount<=0 ⇒ 'idle'`) borraba el aviso y dejaba en pantalla «Todos los cambios
   // guardados» con el cuestionario de la familia tirado a la basura. MEDIDO: la batería lo
@@ -342,7 +338,7 @@ export function WizardProvider({ children }) {
   //
   // Tope de 10: es lo que acepta el KMS de una vez, y sin tope una sesión larga acabaría
   // arrastrando una lista que crece sola. Se pierde con la pestaña, como todo lo demás.
-  const trabajosApuntadosRef = useRef([]);   // [{ job_id, que, reintento }]
+  const trabajosApuntadosRef = useRef([]);   // [{ job_id, envio }]
   const preguntandoPorTrabajosRef = useRef(false);
   // Guardados INDEPENDIENTES en vuelo (no van en el eslabón, pero el envío final SÍ tiene
   // que esperarlos). Se limpian al settle para que la lista no crezca durante la sesión.
@@ -360,19 +356,16 @@ export function WizardProvider({ children }) {
    * después cómo acabó. Sin identificador no hay nada que apuntar (el paso no encoló nada)
    * y esto es no-op: ni ruido ni llamadas de más.
    *
-   * Lo llama SOLO la cola (abajo) para todo lo que pasa por ella, y a mano el paso de salud
-   * —que guarda las NEAE fuera de la cola a propósito— porque si no, ese guardado sería el
-   * único que puede descartarse en silencio.
+   * Lo llama SOLO la cola (abajo), por donde pasa todo guardado de un paso.
    *
    * @param {string} jobId identificador opaco que devuelve el servidor (sin datos personales).
-   * @param {string} que   nombre en llano de lo que se guardaba, el MISMO que usa el aviso.
-   * @param {() => Promise<any>} [reintento] factory para volver a mandarlo, si la hay.
+   * @param {Object} envio el guardado que lo dejó apuntado (nombre, clave y cómo reenviarlo).
    */
-  const apuntarTrabajo = useCallback((jobId, que, reintento) => {
+  const apuntarTrabajo = useCallback((jobId, envio) => {
     if (!jobId || typeof jobId !== 'string') return;
     const ya = trabajosApuntadosRef.current;
     if (ya.some(t => t.job_id === jobId)) return;      // idempotente: nunca dos veces el mismo
-    ya.push({ job_id: jobId, que: que || '', reintento: reintento || null });
+    ya.push({ job_id: jobId, envio });
     // Tope de 10 (lo que acepta el KMS de una vez). Se descarta lo MÁS VIEJO: un trabajo de
     // hace rato que sigue sin resolverse ya no se puede atribuir a nada que la familia
     // recuerde, y lo recién guardado es lo que de verdad importa contarle.
@@ -476,15 +469,9 @@ export function WizardProvider({ children }) {
     try { return leer() || null; } catch { return null; }
   }, []);
 
-  const enqueueSave = useCallback((saveFn, opts) => {
-    const independiente = !!(opts && opts.independiente);
-    // Nombre EN LLANO de lo que se está guardando (p.ej. «Personas»). Opcional: quien no
-    // lo pase deja el aviso genérico, nunca uno inventado.
-    const que = (opts && opts.que) || '';
-    // `0º.tricies.quindecies` — CUALQUIER escritura del grupo olvida la simulación
-    // memorizada, y se olvida AL ENCOLAR (no al aterrizar): entre que sale el guardado y
-    // vuelve, el paso 7 podría remontarse y servirse una foto de ANTES del cambio.
-    olvidarSimulacionMemo();
+  const encolarUno = useCallback((guardado) => {
+    const envio = guardadosFallidosRef.current.sale(guardado);
+    const { fn: saveFn, independiente } = envio;
     pendingCountRef.current += 1;
     marcarEstadoDeGuardado_('saving');
     const _t0 = Date.now();                          // DBG-SESSION timing
@@ -498,22 +485,30 @@ export function WizardProvider({ children }) {
     // independiente NO entra en el tail: si entrara, volvería a poder bloquear a los que
     // sí van en orden, que es justo lo que se está corrigiendo.
     const seguimiento = run.then(
-      // 18.bis.84 — el servidor dijo «apuntado», no «guardado». Se anota el identificador del
-      // trabajo (si el paso encoló alguno) para poder preguntar después cómo acabó, con la
-      // MISMA etiqueta en llano que usaría el aviso y con esta misma factory por si hay que
-      // reintentarlo. Va DENTRO del final feliz a propósito: un guardado que ni siquiera
-      // llegó a aceptarse ya se cuenta por el carril de error de aquí abajo.
-      (res) => { apuntarTrabajo(res && res.job_id, que, saveFn); pendingCountRef.current -= 1; log.info('[DBG savequeue] done OK', { ms: Date.now() - _t0, pending: pendingCountRef.current }); if (pendingCountRef.current <= 0) { pendingCountRef.current = 0; lastFailedSaveRef.current = null; lastFailedQueRef.current = ''; const enPie = rechazoDefinitivoRef.current; if (enPie) marcarEstadoDeGuardado_('error', enPie.que, enPie.codigo, { mismoEpisodio: true }); else marcarEstadoDeGuardado_('idle'); } },
-      // ── 18.bis.85 · UN RECHAZO DEFINITIVO NO SE GUARDA PARA REINTENTARLO ──────────────
-      // Recordar la factory es lo que habilita los DOS reintentos: el botón «Reintentar» y
-      // —el que muerde— el automático de `alConfirmarEscritura`. Con un rechazo que el
-      // servidor repetiría idéntico (`PARTE_YA_ENVIADA`), reintentar es un viaje condenado
-      // a fallar y le repite el susto a la familia como episodio nuevo. Así que no se
-      // recuerda: los dos consumidores ya son no-op sin factory, sin repartir la decisión
-      // por el fichero. El criterio vive en UN solo sitio (`lib/rechazos.js`), el mismo que
-      // consulta el aviso — y todo lo que no esté declarado allí se sigue reintentando
-      // igual que hasta hoy (un corte de red no puede convertirse en trabajo perdido).
-      (e) => { pendingCountRef.current -= 1; const codigoFallo = e && e.code; const reintentable = seReintentaTrasFallo(codigoFallo); lastFailedSaveRef.current = reintentable ? saveFn : null; lastFailedQueRef.current = reintentable ? que : ''; if (!reintentable) rechazoDefinitivoRef.current = { que: que, codigo: codigoFallo }; log.warn('[DBG savequeue] done ERR', { ms: Date.now() - _t0, pending: pendingCountRef.current, code: codigoFallo, reintentable, message: e && e.message }); if (pendingCountRef.current < 0) pendingCountRef.current = 0; marcarEstadoDeGuardado_('error', que, codigoFallo); }
+      (res) => {
+        // 18.bis.84 — «apuntado» no es «guardado»: se anota el trabajo para preguntar cómo acabó.
+        apuntarTrabajo(res && res.job_id, envio);
+        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+        log.info('[DBG savequeue] done OK', { ms: Date.now() - _t0, pending: pendingCountRef.current });
+        if (pendingCountRef.current > 0) return;
+        // La cola está vacía, y aun así puede quedar algo sin guardar: entonces NO se dice que está todo.
+        const enPie = rechazoDefinitivoRef.current;
+        const fallidos = guardadosFallidosRef.current;
+        if (enPie) marcarEstadoDeGuardado_('error', enPie.que, enPie.codigo, { mismoEpisodio: true });
+        else if (fallidos.hay()) marcarEstadoDeGuardado_('error', fallidos.nombres(), '', { mismoEpisodio: true });
+        else marcarEstadoDeGuardado_('idle');
+      },
+      (e) => {
+        // 18.bis.85 — lo que el servidor rechazaría idéntico no se recuerda para reenviarlo: sería un viaje
+        // condenado a fallar que le repite el susto a la familia. El criterio, en `lib/rechazos.js`.
+        pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+        const codigoFallo = e && e.code;
+        const reintentable = seReintentaTrasFallo(codigoFallo);
+        log.warn('[DBG savequeue] done ERR', { ms: Date.now() - _t0, pending: pendingCountRef.current, code: codigoFallo, reintentable, message: e && e.message });
+        if (reintentable) guardadosFallidosRef.current.falla(envio);
+        else rechazoDefinitivoRef.current = { que: envio.que, codigo: codigoFallo };
+        marcarEstadoDeGuardado_('error', reintentable ? guardadosFallidosRef.current.nombres() : envio.que, codigoFallo);
+      }
     );
     if (!independiente) saveTailRef.current = seguimiento;
     else {
@@ -521,22 +516,42 @@ export function WizardProvider({ children }) {
       seguimiento.then(() => { sueltosRef.current = sueltosRef.current.filter(p => p !== seguimiento); });
     }
     return run;
-  }, [marcarEstadoDeGuardado_, apuntarTrabajo, olvidarSimulacionMemo]);
+  }, [marcarEstadoDeGuardado_, apuntarTrabajo]);
+
+  /** Vuelve a mandar lo que no entró, en su orden. Devuelve cuántos ha reenviado. */
+  const reenviarFallidos = useCallback((conActos) => {
+    const quedaban = guardadosFallidosRef.current.saca({ conActos });
+    if (quedaban.length) log.info('[DBG savequeue] se reenvía lo que no había entrado', { n: quedaban.length });
+    // Cada fallo ya lo cuenta el carril de guardado: aquí nadie espera la promesa.
+    quedaban.forEach(g => { encolarUno(g).catch(() => {}); });
+    return quedaban.length;
+  }, [encolarUno]);
 
   /**
-   * WPERF-1 criterio 3: re-encola la última save que falló (la guarda
-   * lastFailedSaveRef). Lo dispara el botón "Reintentar" del SaveIndicator. No-op si
-   * no hay ninguna pendiente de reintento. Limpia la ref antes de re-encolar para no
-   * reintentar dos veces la misma factory si el usuario hace doble click.
+   * @param {() => Promise<any>} saveFn factory que relanza la operación entera cada vez.
+   * @param {Object} [opts]
+   * @param {string} [opts.que]   nombre en llano; sin él el aviso es genérico, nunca inventado.
+   * @param {string} [opts.clave] qué se guarda: uno nuevo sustituye al fallido de la misma clave (por
+   *        defecto, `que`). Dos guardados distintos con el mismo nombre necesitan claves distintas.
+   * @param {boolean} [opts.independiente] no espera a la cadena.
+   * @param {boolean} [opts.acto] solo lo repite una persona (enviar la solicitud).
    */
-  const retryLastSave = useCallback(() => {
-    const fn = lastFailedSaveRef.current;
-    if (!fn) return;
-    const que = lastFailedQueRef.current;
-    lastFailedSaveRef.current = null;
-    log.info('[DBG savequeue] retry last failed save');
-    enqueueSave(fn, { que });
-  }, [enqueueSave]);
+  const enqueueSave = useCallback((saveFn, opts) => {
+    const { que, clave, independiente, acto } = opts || {};
+    // `0º.tricies.quindecies` — CUALQUIER escritura del grupo olvida la simulación
+    // memorizada, y se olvida AL ENCOLAR (no al aterrizar): entre que sale el guardado y
+    // vuelve, el paso 7 podría remontarse y servirse una foto de ANTES del cambio.
+    olvidarSimulacionMemo();
+    const nuevo = { fn: saveFn, que, clave: clave || que, independiente, acto };
+    // Lo que no entró sale ANTES: un vínculo o un apoyo educativo no sirven sin la persona a la que
+    // apuntan. Lo viejo de esta misma clave no: lo sustituye lo que se manda ahora.
+    guardadosFallidosRef.current.olvida(nuevo.clave);
+    reenviarFallidos(false);
+    return encolarUno(nuevo);
+  }, [encolarUno, reenviarFallidos, olvidarSimulacionMemo]);
+
+  /** El botón «Reintentar»: todo lo que no entró, también el envío de la solicitud si fue lo que falló. */
+  const retryLastSave = useCallback(() => { reenviarFallidos(true); }, [reenviarFallidos]);
 
   /**
    * 18.bis.84 · PREGUNTA CÓMO ACABARON LOS GUARDADOS QUE EL SERVIDOR DEJÓ APUNTADOS.
@@ -552,8 +567,8 @@ export function WizardProvider({ children }) {
    *   · `hecho` sin descartes → se olvida, en silencio. Era verdad y no hay nada que decir.
    *   · `hecho` CON descartes → rechazo DEFINITIVO: el servidor lo volvería a descartar,
    *     así que se dice con su motivo y NO se ofrece «Reintentar» (`lib/rechazos.js`).
-   *   · `fallido` → se dice, y SÍ es reintentable: se repone la factory para que el botón
-   *     «Reintentar» haga algo de verdad en vez de ser un botón muerto.
+   *   · `fallido` → se dice, y SÍ es reintentable: vuelve a los que no han entrado, salvo que
+   *     después saliera otro guardado de lo mismo, que es el que cuenta.
    *   · `pendiente` / `desconocido` → **no se toca nada**. «Desconocido» es «no se sabe»
    *     (también es lo que contesta el KMS para un trabajo que no es de este expediente,
    *     para no delatar que exista): tratarlo como fallo sería asustar a la familia con un
@@ -583,19 +598,17 @@ export function WizardProvider({ children }) {
             // Definitivo: queda EN PIE aunque otros guardados entren después (si no, el
             // siguiente final feliz drena la cola y repone «Todos los cambios guardados»
             // con lo de la familia tirado a la basura — 18.bis.85).
-            log.warn('[DBG savequeue] el trabajo apuntado DESCARTÓ contenido', { que: apuntado.que, codigo });
-            rechazoDefinitivoRef.current = { que: apuntado.que, codigo };
-            lastFailedSaveRef.current = null;        // reintentar lo descartaría igual
-            lastFailedQueRef.current = '';
-            marcarEstadoDeGuardado_('error', apuntado.que, codigo);
+            log.warn('[DBG savequeue] el trabajo apuntado DESCARTÓ contenido', { codigo });
+            rechazoDefinitivoRef.current = { que: apuntado.envio.que, codigo };
+            marcarEstadoDeGuardado_('error', apuntado.envio.que, codigo);
             resueltos.add(apuntado.job_id);
           } else if (t && t.estado === 'fallido') {
-            log.warn('[DBG savequeue] el trabajo apuntado FALLÓ', { que: apuntado.que, motivo: t.motivo || '' });
-            lastFailedSaveRef.current = apuntado.reintento || null;
-            lastFailedQueRef.current = apuntado.que || '';
+            log.warn('[DBG savequeue] el trabajo apuntado FALLÓ', { motivo: t.motivo || '' });
             // Un guardado que dejó algo dado por hecho en pantalla (la lectura del paso 10) lo retira.
-            if (apuntado.reintento && apuntado.reintento.alFallar) apuntado.reintento.alFallar();
-            marcarEstadoDeGuardado_('error', apuntado.que);
+            if (apuntado.envio.fn.alFallar) apuntado.envio.fn.alFallar();
+            if (guardadosFallidosRef.current.falla(apuntado.envio)) {
+              marcarEstadoDeGuardado_('error', guardadosFallidosRef.current.nombres());
+            }
             resueltos.add(apuntado.job_id);
           } else if (t && t.estado === 'hecho') {
             // ⭐ DL-E49 §8 (2026-08-24) — el trabajo cuenta de sí mismo si INVALIDÓ el envío de
@@ -620,7 +633,7 @@ export function WizardProvider({ children }) {
   // Diego, 2026-08-09: «si al final guarda por otro lado (como me ha pasado) la barra se
   // queda». La causa medida: el aviso solo se apagaba desde el final feliz de ESTA cola,
   // y hay guardados que persisten de verdad sin pasar por ella (subir un documento,
-  // guardar las NEAE, quitar a alguien del expediente). El dato quedaba a salvo y el
+  // quitar a alguien del expediente). El dato quedaba a salvo y el
   // aviso seguía diciendo lo contrario.
   //
   // Lo que se hace NO es apagarlo: es COMPROBARLO. Cuando el servidor acepta cualquier
@@ -632,20 +645,11 @@ export function WizardProvider({ children }) {
   //
   // Sin bucles: solo una escritura CON ÉXITO dispara esto, el reintento pone el estado en
   // 'saving' (así que su propia confirmación no vuelve a entrar), y si el reintento falla
-  // no llega ninguna confirmación nueva que lo repita.
-  //
-  // 18.bis.85 — y NO reintenta lo que el servidor va a rechazar igual: un rechazo definitivo
-  // ni siquiera se guardó (ver el manejador de error de `enqueueSave`), así que aquí no hay
-  // factory y esto es no-op. El aviso se queda como está, sin repetirle el susto a la familia.
+  // no llega ninguna confirmación nueva que lo repita. Lo rechazado para siempre no se
+  // recuerda (18.bis.85), así que tampoco se reintenta aquí.
   useEffect(() => alConfirmarEscritura(() => {
-    if (saveStateRef.current !== 'error') return;
-    const fn = lastFailedSaveRef.current;
-    if (!fn) return;
-    const que = lastFailedQueRef.current;
-    lastFailedSaveRef.current = null;
-    log.info('[DBG savequeue] el servidor aceptó otra escritura — se reintenta el guardado que había fallado');
-    enqueueSave(fn, { que });
-  }), [enqueueSave]);
+    if (saveStateRef.current === 'error') reenviarFallidos(true);
+  }), [reenviarFallidos]);
 
   /**
    * Devuelve una promesa que resuelve cuando la cola de saves está DRENADA
@@ -667,15 +671,20 @@ export function WizardProvider({ children }) {
   }, []);
 
   /**
-   * COMPAT: registra una promesa de save YA INICIADA en la cola (solo tracking +
-   * drain + indicador). La usan los saves de firma (SignBilling/Gdpr/Review), que
-   * ya se auto-serializan esperando `awaitPendingSave` del paso N-1 antes de lanzar
-   * el suyo. Para saves donde importa el ORDEN de ejecución (persons→relations),
-   * usar `enqueueSave(factory)` en su lugar (encadena la EJECUCIÓN, no solo el track).
+   * Antes de un acto que cierra la edición (enviar): se espera a la cola y, si algo no entró, se manda
+   * otra vez. Devuelve los nombres de lo que sigue sin guardarse, o '' si no queda nada.
    */
-  const setPendingSave = useCallback((promise) => {
-    return enqueueSave(() => promise);
-  }, [enqueueSave]);
+  const drenarGuardados = useCallback(async () => {
+    // Un guardado que entra puede reenviar otro (`alConfirmarEscritura`): se espera a que no quede ninguno.
+    const asentar = async () => { for (let i = 0; i < 5; i++) { await awaitPendingSave(); if (pendingCountRef.current <= 0) return; } };
+    await asentar();
+    if (reenviarFallidos(false)) await asentar();
+    const f = guardadosFallidosRef.current;
+    return f.hay() ? (f.nombres() || '…') : '';
+  }, [awaitPendingSave, reenviarFallidos]);
+  // Alumnos cuyo apoyo educativo se vació y el servidor aún no lo ha aceptado: el siguiente envío lo
+  // vuelve a declarar aunque el paso 4 se haya desmontado por medio.
+  const neaeSinAceptarRef = useRef(new Set());
   // Steps the user has already passed. Initially empty; populated either by
   // forward navigation (WizardPage.handleNext → addCompletedStep) or by
   // hydration from a resumed session (hydrateFromResume infers from data).
@@ -1314,6 +1323,8 @@ export function WizardProvider({ children }) {
     setRecoveredViaMagicLinkRaw(false);
     setOtpAutoSentForRecoveryRaw(false);
     setOtpEnvioEntrada({ at: null, error: null, errorAt: null });
+    guardadosFallidosRef.current.vaciar(); // eran de ESA solicitud: reenviarlos sería con un enlace cerrado
+    neaeSinAceptarRef.current.clear();
     setSigningFormsRaw({}); // REBUILD-8-11: el input de firma muere con la sesión
     setReviewConfirmadosLocalesRaw({}); // y las lecturas confirmadas: son de ESA solicitud
     // WIZARD-PERF-CACHE-SKELETON: el catálogo cacheado de preguntas NUNCA debe
@@ -2015,11 +2026,11 @@ export function WizardProvider({ children }) {
       completedSteps, addCompletedStep, removeCompletedStep,
       isStepDirty, markStepSaved,
       registrarBorradorDelPaso, leerBorradorDelPaso,   // 0º.tricies.quintricies — lo tecleado y aún sin guardar
-      setPendingSave, enqueueSave, awaitPendingSave, hasPendingSave, saveState,
+      enqueueSave, drenarGuardados, neaeSinAceptarRef, hasPendingSave, saveState,
       beginUpload, endUpload, hasUploadInFlight,      // 0º.quindecies — el pulso se aparta mientras sube un documento
       subidasEnVuelo, iniciarSubida, terminarSubida, registrarDocumentoSubido,  // 0º.tricies.quinquies — la subida sobrevive al desmontaje
       retryLastSave,                                              // WPERF-1 criterio 3
-      apuntarTrabajo, preguntarPorLosGuardados,                   // 18.bis.84 — «apuntado» no es «guardado»: hay que volver a preguntar
+      preguntarPorLosGuardados,                   // 18.bis.84 — «apuntado» no es «guardado»: hay que volver a preguntar
       saveErrorSeq, saveErrorQue, saveErrorCodigo,                // cola 18.bis — aviso de guardado (episodio + qué falló + por qué, ②24.sexies)
       validationError, setValidationError,                        // UX-1 aviso sticky
       submitError, setSubmitError,                                // UX-3 fallo envío optimista

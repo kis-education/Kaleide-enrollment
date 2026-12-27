@@ -5,6 +5,7 @@ import { saveNeae } from '../../api';
 import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
+import { isStepUpRequiredError } from './signingCommon';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
@@ -431,7 +432,7 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
     stepData, updateStep,
     touchActivity, resumeToken,
     recoveryNonce, recoveredEmail,   // ②24 — quién está operando (identidad del enlace)
-    apuntarTrabajo,                  // 18.bis.84 — este guardado NO pasa por la cola: se apunta a mano
+    enqueueSave, neaeSinAceptarRef, revokeStepUpFresh,
   } = useWizard();
   const applicants = (stepData.persons || []).filter(p => p.person_type_id === 'applicant');
   // `2026-09-16-la-salud-no-se-recupera` — la hidratación degradó en el lote que trae
@@ -568,14 +569,13 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
 
   // Persist NEAE staging in the background (action 'saveNeae'), only when it
   // actually changed vs the last persisted snapshot — avoids append-only churn
-  // on clean re-visits. Fire-and-forget: never blocks navigation; degrades
-  // gracefully (backend tolerates absent staging tables, P72). NEAE is captured
-  // in the same screen as health, whose saveStep already enforced the step-up
-  // gate — so no second OTP prompt here.
+  // on clean re-visits. Va por la cola de guardado y EN ORDEN, como la salud: el KMS descarta
+  // el apoyo educativo de un alumno que todavía no existe, así que tiene que salir después de
+  // «Personas»; y si no entra, la pantalla lo dice y lo reenvía. No bloquea la navegación.
   const persistNeae = () => {
     updateStep('neae', neaeData);
     const snapshot = JSON.stringify(neaeData);
-    if (!resumeToken || snapshot === neaeBaselineRef.current) return;
+    if (locked || !resumeToken || snapshot === neaeBaselineRef.current) return;
 
     // ⛔ 0º.vicies.septies (2026-08-22) — UNA PANTALLA QUE NUNCA CARGÓ NO PUEDE PASAR POR UN
     // VACIADO DELIBERADO. El escritor del KMS es «whole-set supersede»: por persona y por eje
@@ -591,10 +591,11 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
     // funcionando: quien vacía TOCA su bloque, y `neaeTocada` lo registra. Lo que se descarta
     // es SOLO la ficha que está vacía **y que la familia no ha tocado en esta pantalla** —
     // que es exactamente «no llegó a cargar», nunca «lo quité yo».
+    const vaciadoAdrede = (pid) => neaeTocada.current.has(pid) || neaeSinAceptarRef.current.has(pid);
     const seEnvia = (n) => {
       const pid = n && n.person_id;
       const tieneContenido = !!((n.conditions || []).length || (n.supports || []).length);
-      return tieneContenido || (pid && neaeTocada.current.has(pid));
+      return tieneContenido || (pid && vaciadoAdrede(pid));
     };
     const aEnviar = neaeData.filter(seEnvia);
     if (!aEnviar.length) {
@@ -618,21 +619,23 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
       conditions:         n.conditions || [],
       supports:           n.supports   || [],
       source_locale:      sourceLocale,
-      vaciado_declarado:  !!(n.person_id && neaeTocada.current.has(n.person_id)),
+      vaciado_declarado:  !!(n.person_id && vaciadoAdrede(n.person_id)),
     }));
     // ②24 — quién está operando: el servidor gatea esta escritura con el código de un
     // solo uso y la marca es DEL BUZÓN que se verificó.
-    //
-    // 18.bis.84 — este guardado va POR SU CUENTA, fuera de la cola global (decisión previa:
-    // las NEAE no dependen de ningún otro paso y no deben esperar a nadie). Justo por eso
-    // sería el ÚNICO que podría descartarse en silencio si no se apuntara aquí a mano: el
-    // servidor lo APUNTA y lo escribe después, así que este `.then()` no acredita que se
-    // guardara. Se le pasa la MISMA llamada como reintento, para que «Reintentar» sirva
-    // de algo si el trabajo acaba fallando.
-    const reenviarNeae = () => saveNeae(resumeToken, payload, { n: recoveryNonce, recoveredEmail });
-    reenviarNeae()
-      .then((res) => { log.success('Step4: saveNeae OK (background)'); apuntarTrabajo(res && res.job_id, t('step.health'), reenviarNeae); })
-      .catch(err => log.warn('Step4: saveNeae failed (background)', { message: err?.message }));
+    const declarados = payload.filter(n => n.vaciado_declarado).map(n => n.person_id);
+    declarados.forEach(pid => neaeSinAceptarRef.current.add(pid));
+    enqueueSave(() => saveNeae(resumeToken, payload, { n: recoveryNonce, recoveredEmail })
+      .then(res => {
+        log.success('Step4: saveNeae OK (background)');
+        declarados.forEach(pid => neaeSinAceptarRef.current.delete(pid));
+        return res;
+      })
+      .catch(err => {
+        log.warn('Step4: saveNeae failed (background)', { message: err?.message });
+        if (isStepUpRequiredError(err)) revokeStepUpFresh(); // falta el código: que se pida
+        throw err;
+      }), { que: t('step.health'), clave: 'neae' }); // el nombre es el de la pantalla; no es el guardado de la salud
   };
 
   // `2026-09-16-la-salud-no-se-recupera` — UNA CATEGORÍA VACÍA Y NO TOCADA NO SE

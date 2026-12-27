@@ -434,7 +434,7 @@ record.unmocked = (a) => { unmockedActions.add(String(a)) }
 // `codigoDemoraMs`/`codigoFalla`: la petición del código de un solo uso, LENTA y/o
 // RECHAZADA — las dos palancas de `codigo-sin-congelar`. La demora la aplica el servidor
 // de esta batería (abajo, en `startServer`), porque lo que se mide es CUÁNDO, no QUÉ.
-const scenario = { stage: 'hasta_preguntas', magicLinkMode: 'constant', saveStepFails: false, preguntasMode: 'ok', correccionMode: 'ok', respuestasMode: 'ok', respuestasRechazadas: false, trabajoResultado: null, partes: 'unica', formatoFechasPrograma: 'iso', piiGated: false, otpSuperado: false, documentos: null, subidaNoRegistrada: false, warmFalla: false, simulacionFalla: false, codigoDemoraMs: 0, codigoFalla: null, ventanaViva: false, ventanaMs: 0, refrescoDemoraMs: 0, subidaDemoraMs: 0, variosProgramas: false, subidaPideCodigoUnaVez: false, vinculoHermanosInvertido: false, dosSolicitantes: false, unSoloAlumno: false, hidratacionCorta: 0, hidratacionRechazada: null, simulacionCorta: 0, saveStepDemoraMs: 0, repartoDegradaEnLaHidratacion: false, escrituraCorta: 0, descarteTipo: null, saludEnVezDeRespuesta: null, statusEnRespuestaLegitima: false, estadoHttpEnVezDeRespuesta: null, saludDegradaEnLaHidratacion: false, conjuntoVacio: false, envioCodigoCorto: 0, pasosPorHijo: null, contextoPegadoAlPrimerHijo: false, paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false, confirmReviewApuntada: false, lecturaFirmaFalla: false }
+const scenario = { stage: 'hasta_preguntas', magicLinkMode: 'constant', saveStepFails: false, neaeFalla: false, preguntasMode: 'ok', correccionMode: 'ok', respuestasMode: 'ok', respuestasRechazadas: false, trabajoResultado: null, partes: 'unica', formatoFechasPrograma: 'iso', piiGated: false, otpSuperado: false, documentos: null, subidaNoRegistrada: false, warmFalla: false, simulacionFalla: false, codigoDemoraMs: 0, codigoFalla: null, ventanaViva: false, ventanaMs: 0, refrescoDemoraMs: 0, subidaDemoraMs: 0, variosProgramas: false, subidaPideCodigoUnaVez: false, vinculoHermanosInvertido: false, dosSolicitantes: false, unSoloAlumno: false, hidratacionCorta: 0, hidratacionRechazada: null, simulacionCorta: 0, saveStepDemoraMs: 0, repartoDegradaEnLaHidratacion: false, escrituraCorta: 0, descarteTipo: null, saludEnVezDeRespuesta: null, statusEnRespuestaLegitima: false, estadoHttpEnVezDeRespuesta: null, saludDegradaEnLaHidratacion: false, conjuntoVacio: false, envioCodigoCorto: 0, pasosPorHijo: null, contextoPegadoAlPrimerHijo: false, paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false, confirmReviewApuntada: false, lecturaFirmaFalla: false }
 const dispatch = createDispatcher(scenario, record)
 
 // ── LA COSTURA: reenvío al backend REAL, con el doble salto de GAS ────────────
@@ -541,7 +541,7 @@ const EFECTO_VERIFICADO_EN_LA_BASE = new Set([
   'saveStep',         // personas / vínculos / salud / fecha → sondas 2, 3, 4 y 1
   'saveResponses',    // cuestionario → sonda 5
   'uploadDocument',   // documentos → sonda 6
-  'saveNeae',         // NEAE, best-effort por diseño; no hay afirmación que dependa del acuse
+  'saveNeae',         // apoyo educativo → sonda 4, con la salud
   'warmBundle',       // precalentado best-effort: por definición no afirma nada
   // ── El que ha matado d4, d5, d6 y d8, y NO es del arnés ──────────────────────────
   // MEDIDO: `getLiveStateVersion` lo llama la APLICACIÓN, no el robot — `WizardPage.jsx:170`,
@@ -8743,6 +8743,71 @@ async function caminoAvisoGuardadoSeApaga(page, base) {
 }
 
 /**
+ * UN GUARDADO QUE FALLA NO SE OLVIDA PORQUE OTRO ENTRE.
+ *
+ * El apoyo educativo de un alumno no entra, la salud sí, y la pantalla decía «Todos los cambios
+ * guardados»; al enviar, que cierra la edición, el dato se quedaba fuera. Se mide que se dice, que sigue
+ * dicho con otro guardado dentro, que no se envía sin él y que al volver a pulsar entra antes del envío.
+ */
+async function caminoGuardadoQueFallaNoSeOlvida(page, base) {
+  const c = new Camino('guardado-que-falla-no-se-olvida')
+  if (REAL) { c.noCubierta('aviso-de-guardado', NO_CUBIERTAS_SOLO_REAL['aviso-de-guardado']); return c }
+  scenario.stage = 'lista_para_enviar'
+  scenario.neaeFalla = true
+  const avisoDe = async () => (await hayAvisoRojo(page))
+    ? page.$eval('[data-testid="save-indicator-error"]', el => (el.textContent || '').replace(/\s+/g, ' ').trim()) : ''
+  const enviar = async () => {
+    await page.check('#consent_gdpr'); await page.check('#consent_legal')
+    await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()
+  }
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    c.esperarErrorConsola(/gasCall saveNeae: server returned ok=false/, 'el guardado del apoyo educativo se tumba a propósito')
+    for (let i = 0; i < 6 && (await dondeEstoy(page)) > 3; i++) {
+      await page.click('button.btn-secondary-kis:not(:has(i.bi-pencil))'); await page.waitForTimeout(250)
+    }
+    await desbloquear(page); await page.waitForTimeout(400)
+    const pantalla = await page.evaluate(sondaPantalla)
+    c.evidencia.elementos = pantalla.pasos + pantalla.campos
+    const buscador = await page.$('[data-testid="neae-cat-search"]')
+    if (!c.afirmar('se llega a la salud y se puede declarar una necesidad', !!buscador, `paso ${await dondeEstoy(page)}`)) return c
+    await buscador.fill('Necesidad E2E')
+    await page.locator('.border.rounded.mt-1 > div', { hasText: 'Necesidad E2E' }).first().click()
+    if (!await continuar(c, page, 4, 'salud, con el apoyo educativo que no entra')) return c
+    await page.waitForSelector('[data-testid="save-indicator-error"]', { timeout: LATENCY + 8000 }).catch(() => {})
+    c.afirmar('se dice que «Necesidades» no se ha podido guardar', /no se ha podido guardar/i.test(await avisoDe()) && /necesidades/i.test(await avisoDe()), `dice «${await avisoDe()}»`)
+
+    // Otro guardado que SÍ entra.
+    await desbloquear(page)
+    const campo = page.locator('.wizard-card textarea, textarea, input[type="text"]').first()
+    await campo.fill('Otra respuesta E2E')
+    const antes = llamadas('saveResponses').length + llamadas('saveStep').length
+    if (!await continuar(c, page, 5, 'cuestionario, que sí entra')) return c
+    await page.waitForTimeout(LATENCY * 4 + 1500)
+    if (!c.afirmar('ANCLA · otro guardado sí ha entrado', llamadas('saveResponses').length + llamadas('saveStep').length > antes)) return c
+    c.afirmar('que entre otro no lo tapa: sigue dicho', /necesidades/i.test(await avisoDe()), `dice «${await avisoDe()}»`)
+    if (!await continuar(c, page, 6, 'documentos')) return c
+
+    await enviar()
+    await page.waitForFunction(() => /Necesidades/.test(document.querySelector('div[role="alert"][aria-live="assertive"]')?.textContent || ''), null, { timeout: LATENCY * 4 + 8000 }).catch(() => {})
+    c.afirmar('sin ello no se envía, y se dice qué falta',
+      !llamadas('submitEnrollmentSession').length && await dondeEstoy(page) === 6
+        && await page.$$eval('div[role="alert"][aria-live="assertive"]', xs => xs.some(x => /Necesidades/.test(x.textContent))),
+      `envíos = ${llamadas('submitEnrollmentSession').length}, paso ${await dondeEstoy(page)}, dice ${JSON.stringify(await page.$$eval('div[role="alert"][aria-live="assertive"]', xs => xs.map(x => x.textContent.trim())))}`)
+
+    scenario.neaeFalla = false
+    await enviar()
+    await page.waitForFunction(() => /#\/confirmation/.test(window.location.hash), null, { timeout: 30000 }).catch(() => {})
+    await page.waitForTimeout(LATENCY + 800)
+    const orden = calls.map(x => x.action).filter(x => x === 'saveNeae' || x === 'submitEnrollmentSession')
+    c.afirmar('al volver a pulsar entra primero lo que faltaba y después el envío',
+      orden.slice(-2).join() === 'saveNeae,submitEnrollmentSession', orden.join())
+    c.evidencia.llamadas = calls.length
+    return c
+  } finally { scenario.neaeFalla = false }
+}
+
+/**
  * (b) LA X CIERRA EL CARTEL, NO EL PROBLEMA.
  *
  * La familia oculta el aviso a mano. Tiene que desaparecer — y NO puede aparecer en su
@@ -13984,6 +14049,7 @@ const CAMINOS = [
   // está guardado, y la familia puede cerrarlo sin que eso finja que se guardó.
   { nombre: 'guardado-muerto-se-dice', fn: caminoGuardadoMuertoSeDice, minLlamadas: 1, minElementos: 11 },
   { nombre: 'aviso-guardado-se-apaga',  fn: caminoAvisoGuardadoSeApaga,  minLlamadas: 1, minElementos: 11 },
+  { nombre: 'guardado-que-falla-no-se-olvida', fn: caminoGuardadoQueFallaNoSeOlvida, minLlamadas: 1, minElementos: 3 },
   { nombre: 'aviso-guardado-se-cierra', fn: caminoAvisoGuardadoSeCierra, minLlamadas: 1, minElementos: 11 },
   { nombre: 'cambio-del-colegio-se-dice', fn: caminoLoQueCambiaElColegioSeDice, minLlamadas: 1, minElementos: 11 },
 ]

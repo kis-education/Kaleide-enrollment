@@ -461,7 +461,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
         if (isStepUpRequiredError(e)) log.warn('Step8Billing: saveBillingInfo requires step-up (queued)');
         else log.error('Step8Billing: saveBillingInfo failed (background)', { message: e.message });
         throw e; // surface vía SaveIndicator ('error' + Reintentar)
-      }));
+      }), { que: t(stepLabelKey('s_billing')), clave: `s_billing:${selectedEnrollmentId || ''}` });
     onAdvance(); // avance optimista inmediato
   };
 
