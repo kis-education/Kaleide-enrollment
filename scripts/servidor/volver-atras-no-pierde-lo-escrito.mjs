@@ -35,7 +35,8 @@ async function medir(f) {
   const mala = (p) => /^00/.test(p.date_of_birth || '')
   const ana = { person_id: 'a', first_name: 'A', date_of_birth: '2019-01-02', nationalities: [{ nationality_id: 'x' }] }
   ok('personas: sin ningún nombre no se manda nada', L.personasAMedias([{ first_name: ' ' }, {}], [], mala) === null, null)
-  ok('personas: lo escrito sale entero', JSON.stringify(L.personasAMedias([ana, { person_id: 'b' }], [], mala)) === JSON.stringify([ana, { person_id: 'b' }]), null)
+  ok('personas: lo escrito sale entero', JSON.stringify(L.personasAMedias([ana, { ...ana, person_id: 'b' }], [], mala)) === JSON.stringify([ana, { ...ana, person_id: 'b' }]), null)
+  ok('personas: quien aún no tiene nombre espera a «Continuar»', JSON.stringify(L.personasAMedias([ana, { person_id: 'b', first_name: ' ', emails: [{ email_address: 'a@b.co' }] }], [], mala)) === JSON.stringify([ana]), null)
   const aMedias = (antes) => L.personasAMedias([{ ...ana, date_of_birth: '0020-09-01' }], antes, mala)[0].date_of_birth
   ok('personas: un año a medias deja la fecha buena que hubiera', aMedias([ana]) === '2019-01-02', aMedias([ana]))
   ok('personas: y si no la había, ninguna', aMedias([]) === '' && aMedias([{ ...ana, date_of_birth: '0011-01-01' }]) === '', null)
@@ -78,6 +79,7 @@ const ROTURAS = [
   ['borrar la fecha que había', LIB, "buena ? antes.date_of_birth : ''", "''", 'un año a medias'],
   ['mandar vínculos sin parentesco', LIB, 'r && r.relation_type_id', 'r', 'solo los que ya dicen'],
   ['mandar campos de la pantalla', LIB, 'return limpio;', 'return r;', 'limpios y en orden'],
+  ['mandar a quien aún no tiene nombre', LIB, 'return conNombre.map(p => {', 'return personas.map(p => {', 'espera a «Continuar»'],
   ['que «Atrás» no mande', PAGINA, 'mandarLoTecleado();   // antes', '// antes', '«Atrás» manda'],
   ['que irse no mande', PAGINA, "=== 'hidden') mandarLoTecleado();", "=== 'hidden') return;", 'irse de la página'],
   ['no mandar la forma del servidor', P2, 'personasAMedias(aGuardar(),', 'personasAMedias(persons,', 'forma del servidor'],

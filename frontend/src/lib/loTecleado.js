@@ -15,8 +15,11 @@
  */
 export function personasAMedias(personas, conocidas, fechaImposible) {
   // Sin ningún nombre el KMS no guarda a nadie: serían dos fichas en blanco.
-  if (!(personas || []).some(p => p && String(p.first_name || '').trim())) return null;
-  return personas.map(p => {
+  // Y quien aún no tiene nombre espera a «Continuar»: a un tutor declarado solo con su correo el KMS
+  // lo da de alta con él, y un correo a medio escribir se quedaría así.
+  const conNombre = (personas || []).filter(p => p && String(p.first_name || '').trim());
+  if (!conNombre.length) return null;
+  return conNombre.map(p => {
     if (!fechaImposible(p)) return p;
     // Un año a medio teclear (`0020`) no se guarda: se queda la fecha buena que hubiera.
     const antes = (conocidas || []).find(x => x && x.person_id && x.person_id === p.person_id);
