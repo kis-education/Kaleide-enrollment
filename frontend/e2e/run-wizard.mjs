@@ -6676,7 +6676,9 @@ async function caminoFamiliaMonoparentalExplicita(page, base) {
     let body = null
     try { body = JSON.parse(req.postData() || '{}') } catch { return }
     if (body && body.action === 'saveStep' && body.step === 'persons') ultimoPersons = body
+    if (body && body.action === 'retirarDelExpediente') quitadas.push(...(body.retirar || []))
   }
+  const quitadas = []
   page.on('request', espiar)
   const limpiar = () => { page.off('request', espiar); scenario.tutorUnico = false }
 
@@ -6776,6 +6778,54 @@ async function caminoFamiliaMonoparentalExplicita(page, base) {
     c.afirmar('sin ficha completa: sin apellidos y sin teléfono',
       !!declarado && !String(declarado.last_name || '').trim() && !(declarado.phones || []).length,
       `el tutor declarado viajó con last_name=${JSON.stringify(declarado && declarado.last_name)} y ${declarado && (declarado.phones || []).length} teléfono(s): se le está exigiendo la ficha completa que DL-E49 §3 retira`)
+
+    // ── (5) CORREGIR ESE CORREO: volver atrás y poder seguir ────────────────────────────
+    // La fila solo pinta correo y nombre: si el paso le exigiera apellidos y teléfono no
+    // habría dónde escribirlos, y el tutor se quedaría encerrado en el paso 2.
+    if (!await irAPersonas()) return c
+    const correoOtraVez = await page.$('[data-testid="tutor-abreviado-email"]')
+    if (!c.afirmar('al volver, el tutor declarado sigue ahí con su correo',
+      !!correoOtraVez && (await correoOtraVez.inputValue()) === 'otro.tutor@ejemplo.invalid',
+      'al volver al paso no se ve al tutor declarado, o no su correo')) return c
+    await correoOtraVez.fill('otro.bueno@ejemplo.invalid')
+    ultimoPersons = null
+    const botones3 = await page.$$(BTN_SIGUIENTE)
+    await botones3[0].click()
+    await page.waitForTimeout(LATENCY + 900)
+    if (!c.afirmar('corregido el correo, el paso AVANZA', (await dondeEstoy(page)) > 1,
+      `se quedó en el índice ${await dondeEstoy(page)}: «${await quejaDelWizard(page)}»`)) return c
+    const corregido = ((ultimoPersons && ultimoPersons.payload) || [])
+      .filter(p => declarado && p.person_id === declarado.person_id)
+    c.afirmar('y el correo corregido viaja en la ficha de ese mismo tutor',
+      corregido.length === 1
+      && (corregido[0].emails || []).map(e => e.email_address || e.value).join() === 'otro.bueno@ejemplo.invalid',
+      `de ese tutor se envió ${JSON.stringify(corregido.map(p => p.emails))}`)
+
+    // ── (6) Cambiar a «SÍ» con un tutor YA GUARDADO: se le quita DE VERDAD, o no se cambia ──
+    // Quitarlo solo de la pantalla dejaría en el servidor a un tutor que contradice lo declarado.
+    if (!await irAPersonas()) return c
+    await page.click('[data-testid="monoparental-si"]')
+    await page.waitForTimeout(300)
+    const cancelar = await page.$('[data-testid="confirm-dialog-cancel"]')
+    if (!c.afirmar('se pregunta antes de quitar al tutor ya guardado', !!cancelar,
+      'se contestó «sí» con un tutor guardado y no salió ninguna pregunta')) return c
+    await cancelar.click()
+    await page.waitForTimeout(300)
+    c.afirmar('si dice que no, la respuesta sigue en «no» y el tutor sigue ahí',
+      (await page.$eval('[data-testid="monoparental-no"]', el => el.checked))
+      && !!(await page.$('[data-testid="tutor-abreviado"]')) && quitadas.length === 0,
+      'cambió la respuesta, desapareció el tutor o se avisó al servidor sin confirmarlo')
+    await page.click('[data-testid="monoparental-si"]')
+    await page.waitForTimeout(300)
+    await page.click('[data-testid="confirm-dialog-accept"]')
+    await page.waitForTimeout(LATENCY + 500)
+    c.afirmar('al confirmarlo, el servidor recibe a quién quitar',
+      quitadas.length === 1 && quitadas[0].clase === 'PERSONA'
+      && !!declarado && quitadas[0].id === declarado.person_id,
+      `lo pedido fue ${JSON.stringify(quitadas)}`)
+    c.afirmar('y la respuesta queda en «sí»',
+      await page.$eval('[data-testid="monoparental-si"]', el => el.checked),
+      'tras confirmarlo la respuesta no cambió')
 
     return c
   } finally {

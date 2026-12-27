@@ -1165,6 +1165,16 @@ function rescatarTelefonosDeLaPantalla(persons, paises = COUNTRIES) {
 const nacimientoImposible_ = (p) =>
   fechaDeNacimientoImposible(p.date_of_birth, new Date(), p.person_type_id === 'applicant');
 
+/**
+ * Los tutores que no son quien opera se pintan SIEMPRE con la fila abreviada (correo y nombre), así que se
+ * juzgan como tal también al volver al paso: la marca no se guarda, y sin ella se les exigían apellidos y
+ * teléfono sin dónde escribirlos y no se podía pasar del paso 2.
+ */
+function marcarTutoresDeclarados_(personas) {
+  const yo = personas.find(p => p.person_type_id === 'guardian');
+  return personas.map(p => (p.person_type_id === 'guardian' && p !== yo ? { ...p, _declaracionAbreviada: true } : p));
+}
+
 export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePending }) {
   const { t, i18n } = useTranslation();
   const {
@@ -1309,7 +1319,7 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
     if (stepData.persons?.length) {
       // #6: tras preparar la shape UI, re-deriva el checkbox "Mismo domicilio que
       // Tutor 1" comparando domicilios (trim/case) — se perdía en cada re-siembra.
-      const ui = deriveSameAddressFlags(stepData.persons.map(preparePersonForUI));
+      const ui = marcarTutoresDeclarados_(deriveSameAddressFlags(stepData.persons.map(preparePersonForUI)));
       log.debug('Step2: init persons from stepData (preparePersonForUI applied)', ui);
       return ui;
     }
@@ -1496,6 +1506,38 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
       pregunta: t('quitar.confirmar_persona'),
       quitarDeLaPantalla: () => { const n = [...antes]; n.splice(i, 1); setPersons(n); setErr(''); },
       volverAPonerlo: () => setPersons(antes),
+    });
+  };
+
+  /**
+   * «SÍ, monoparental» declara que NO hay más tutores (DL-E49 §3): los ya declarados se quitan. Al que ya
+   * se guardó hay que quitarlo también en el servidor —con su pregunta, y si no se puede o la familia dice
+   * que no, la respuesta no cambia—; dejarlo allí contradiría lo que se acaba de declarar.
+   */
+  const contestarMonoparentalSi = () => {
+    const contestar = () => {
+      setFamiliaMonoparental(true);
+      clearInvalidField('familia_monoparental');
+      setPersons(prev => prev.filter(p => !p._declaracionAbreviada));
+    };
+    const guardados = persons.filter(p => p._declaracionAbreviada
+      && (stepData.persons || []).some(g => g.person_id && g.person_id === p.person_id));
+    const quitar = (p, pregunta, alQuitar) => pedirQuitar({
+      clase: 'PERSONA',
+      id: p.person_id,
+      pregunta,
+      quitarDeLaPantalla: alQuitar,
+      volverAPonerlo: () => {
+        setPersons(prev => (prev.some(x => x.person_id === p.person_id) ? prev : [...prev, p]));
+        setFamiliaMonoparental(false);
+      },
+    });
+    if (!guardados.length) { contestar(); return; }
+    const [primero, ...resto] = guardados;
+    quitar(primero, t('quitar.confirmar_persona'), () => {
+      contestar();
+      setErr('');
+      resto.forEach(p => quitar(p, '', contestar));
     });
   };
 
@@ -1833,14 +1875,7 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
                 className={'form-check-input mt-0' + (invalidFields['familia_monoparental'] ? ' is-invalid' : '')}
                 aria-invalid={invalidFields['familia_monoparental'] ? 'true' : undefined}
                 checked={familiaMonoparental === true}
-                onChange={() => {
-                  setFamiliaMonoparental(true);
-                  clearInvalidField('familia_monoparental');
-                  // Contestar SÍ es declarar que NO hay más tutores (§3): si ya se
-                  // había empezado a declarar alguno de forma abreviada, se retira —
-                  // enviarlo junto con la atestación de tutor único sería contradictorio.
-                  setPersons(prev => prev.filter(p => !p._declaracionAbreviada));
-                }}
+                onChange={contestarMonoparentalSi}
               />
               {t('step2.family_structure.yes')}
             </label>
