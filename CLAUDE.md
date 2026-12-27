@@ -625,8 +625,9 @@ expediente y el cuestionario quedan preparados. ⛔ **La puerta no se fabrica: S
 (`requireResumeToken_`, que aplica los tres rechazos y KAL-4). **CONSERVA un «sí», jamás lo CREA.**
 Es **best-effort absoluto**: el correo ya salió, así que nada de ahí puede lanzar.
 
-⚠️ **El ÚNICO caso que no rota es el expediente YA ENVIADO** (el KMS lo rechaza por diseño, DL-E38:
-conserva su token vivo para volver a la firma); ahí la gracia se acuña sobre el token vivo. ⚠️ **Y lo
+⚠️ **El ÚNICO caso que no rota la casilla de la ficha es el expediente YA ENVIADO** (DL-E38: conserva
+su token vivo para volver a la firma); ahí cada tutor recibe **el suyo**, y la gracia se acuña sobre
+el que se le manda. ⚠️ **Y lo
 que vuelve a costar, dicho:** el viaje de renovación (~19 s) está en el camino del correo, y los
 enlaces anteriores mueren al pedir uno nuevo. Las dos cosas las decide la especificación.
 
@@ -894,14 +895,19 @@ el del otro en ese instante**. Hoy el enlace de cada tutor vive en **su ranura**
 (`sysTenantUserSecrets_T`, `ENR.WIZARD_RESUME_TOKEN`, cifrado), **en el KMS**, y la casilla de la
 ficha guarda **el último emitido** — que es por donde siguen entrando los enlaces **sin `?n=`**.
 
-**De este lado lo único que cambia son dos cosas, y ninguna decide nada:**
+**De este lado son tres cosas:**
 
 1. **el `?n=` de la petición acompaña a todo cuerpo que lleve enlace** (`kmsProxy_`, un solo sitio,
    escrito por `doPost` en `_N_DE_LA_PETICION_`): sin él el KMS no puede saber **de quién** es el
    enlace que renueva, y volvería a haber uno solo para los dos. ⛔ Es un DISCRIMINADOR, nunca un
    permiso: el expediente lo siguen derivando el enlace y la puerta (KAL-4), y lo que el llamante
    declara **manda**;
-2. **la ventana de diez minutos** pasa a ser del tutor (§"②24", arriba).
+2. **la ventana de diez minutos** pasa a ser del tutor (§"②24", arriba);
+3. ⛔ **el enlace de un tutor solo sirve a ESE tutor** (2026-12-27): de quién es lo dice el KMS
+   (`buzones_del_enlace`, recordado 6 h) y la puerta rechaza el `?n=` de otro con
+   `ENLACE_NO_VALIDO`; sin `?n=` se pone el del dueño (`_exigirQueElEnlaceSeaSuyo_`). «No consta»
+   entra como antes. Y si la marca de los diez minutos lleva buzón y no se puede saber quién opera, se
+   contesta `KMS_UNREACHABLE`: ni pasa ni se le pide otro código.
 
 ⛔ **El modelo entero vive en `kis-app/docs/kms/decisions/enr.md` DL-E68**, no aquí.
 **Red:** `node scripts/servidor/cada-tutor-con-su-enlace.mjs`.
@@ -1491,7 +1497,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-segundo-hermano-tambien-firma.mjs` | `CLI 467`: que **la copia rápida del pulso no sea CIEGA al hijo elegido** — esa entrada guarda `signing_context`, que es de UN hijo, y servírsela a otro hermano le enseña al tutor los permisos de uno y los registra a nombre del otro. Afirma, ejecutando `getAdmissionState_` REAL con una caché en memoria: sin selección la clave es **byte a byte** la de hoy (el calentamiento del enlace sigue sirviendo), con selección dos hijos **no comparten entrada**, una forma mala NO entra en la clave (KAL-5 capa 1) y el buzón sigue dentro (②24); un acierto **nunca** devuelve el contexto de otro hijo |
 | `el-aviso-de-salud-sabe-que-tabla-cayo.mjs` | `2026-09-16-la-salud-no-se-recupera`: que el paso de Salud avise de «no se pudo cargar» **solo** si cayó una tabla de salud/NEAE o el lote entero (`person_subreads` a secas), y no si cayó nacionalidad, documentos, idiomas, direcciones o colegios previos; un nombre fino desconocido **avisa** (falla hacia avisar). Importa `frontend/src/lib/cargaDegradada.js` REAL; tres roturas demostradas |
 | `teclear-un-correo-no-dice-de-quien-es.mjs` | ② seguridad: que con teclear un correo no se sepa de quién es ni si tiene solicitud, y que quien no la tiene la abra y reciba su enlace. Detalle y roturas: cabecera del script |
-| `el-codigo-solo-va-a-un-buzon-de-la-solicitud.mjs` | ② seguridad: que el código de un solo uso solo salga hacia un buzón de un tutor de esa solicitud, que la entrada sin código sea del buzón al que se mandó el enlace, y que sin el código no se diga el correo de quien la creó. Detalle y roturas: cabecera del script |
+| `el-codigo-solo-va-a-un-buzon-de-la-solicitud.mjs` | ② seguridad: que el código de un solo uso solo salga hacia un buzón de un tutor de esa solicitud, que la entrada sin código sea del buzón al que se mandó el enlace, que el enlace de un tutor no sirva para hacerse pasar por el otro, y que sin el código no se diga el correo de quien la creó. Detalle y roturas: cabecera del script |
 | `el-asistente-no-toca-drive.mjs` | `CLI 470`: que **ni un camino vivo escriba ni lea Drive, y que el manifiesto se quede SIN ningún permiso de Drive** —ni `drive`, ni `drive.file`—. Instala un `DriveApp` que **MUERDE** (un `Proxy` que lanza y apunta ante cualquier propiedad) y EJECUTA `uploadDocument_` y `getDocument_`, así que «no toca Drive» se MIDE en vez de buscarse con un `grep`; afirma además que los BYTES viajan al KMS en el MISMO viaje que la ficha, que la ficha NO declara dónde aterrizan, que una subida sin contenido se NOMBRA (`DOCUMENTO_SIN_CONTENIDO`) en vez de confirmarse, que los bytes se PIDEN con `con_bytes` sin un viaje más, que lo servido conserva los seis campos de DOC-BYTES, que el nombre que sale no es un UUID, y que unos bytes que el KMS no pudo traer caen en la cadena de siempre hasta `DOC_UNAVAILABLE` — **nunca** en un «no es tuyo» ni de vuelta a Drive. 28 afirmaciones, 10 roturas demostradas (incluido el manifiesto con `drive` **y** con `drive.file`) y un CANARIO que sale MEDICIÓN CIEGA si el detector dejara de morder |
 | `el-paso-11-ensena-la-firma-del-hijo-elegido.mjs` | drenaje `:08` v1017: que con dos hermanos el paso 11 enseñe el estado de la firma del hijo ELEGIDO —ni sembrado del memo del otro hermano ni leído sin selección— y que dentro de un mismo hijo la sesión siga sin volver a DRAFT. Ejecuta `frontend/src/lib/sesionDeFirma.js` REAL (`sesionDelHijo`, `fundirSesionDeFirma`); que el paso 11 y el contexto lo pidan, por líneas; 19 afirmaciones, 3 roturas |
 | `el-registro-no-ensena-lo-que-escribe-una-familia.mjs` | que el registro del navegador (panel y consola) no enseñe ningún dato que escriba un tutor ni el código de un solo uso, y siga diciendo qué pasó: sale lo DECLARADO técnico (`frontend/src/logger.js`) y lo demás como forma. Detalle y roturas: cabecera del script |

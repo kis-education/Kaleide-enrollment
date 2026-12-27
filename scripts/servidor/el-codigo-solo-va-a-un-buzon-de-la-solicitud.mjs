@@ -15,9 +15,19 @@
  *   (E) los diez minutos sin código son del buzón al que se MANDÓ el enlace: otro no los usa ni los
  *       gasta, y a su dueño le siguen valiendo; una gracia de antes de este cambio también vale;
  *   (F) si no se puede preguntar al KMS, ni se manda el código a otro ni se recuerda «nadie»;
- *   (G) sin el código, la respuesta no dice el correo de quien creó la solicitud.
- * ⚠️ LO QUE NO AFIRMA: que el KMS resuelva bien de quién es un correo (eso es suyo), ni los dos
- * comodines de la marca («no consta el buzón» deja pasar), que siguen en pie.
+ *   (G) sin el código, la respuesta no dice el correo de quien creó la solicitud;
+ *   (H) con el enlace de un tutor no se puede declarar el `n` del otro: ni recién preguntado al KMS ni
+ *       desde la copia, y sin mandar ningún código; sin `n`, o con el correo del otro, se es SU dueño;
+ *   (I) un tutor con dos buzones entra por los dos;
+ *   (J) si el KMS no sabe de quién es el enlace (o es anterior a esto), todo como antes; un «no se pudo
+ *       mirar» no se recuerda;
+ *   (K) si no se puede comprobar quién es, la marca de otro NO vale: `KMS_UNREACHABLE`, no un código;
+ *   (L) la hidratación devuelve el enlace que se presentó, no el de la ficha, ni la lista de buzones;
+ *   (M) «Guardar y seguir luego» manda el enlace al tutor que opera —también el suyo propio si la
+ *       solicitud ya está enviada— y, si el correo no sale, lo repone.
+ * ⚠️ LO QUE NO AFIRMA: que el KMS diga bien de quién es un correo o un enlace (eso es suyo:
+ * `kis-app/scripts/servidor/cada-tutor-lleva-su-enlace-y-se-sabe-de-quien-es.mjs`), ni el comodín de
+ * la página (`pv` ausente deja pasar), que es deliberado.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -29,15 +39,19 @@ const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const GID = '11111111-1111-4111-8111-111111111111'
 const TOK = '22222222-2222-4222-8222-222222222222'
 const N_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const N_A2 = 'abababab-abab-4bab-8bab-abababababab'
+const TOK_FICHA = '33333333-3333-4333-8333-333333333333'
+const TOK_NUEVO = '55555555-5555-4555-8555-555555555555'
 const N_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const N_MUERTO = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const MAIL_A = 'tutora@example.invalid'
 const MAIL_B = 'tutorb@example.invalid'
 const INTRUSO = 'intruso@example.invalid'
-const TUTORES = [{ correo: MAIL_A, tutor: 'p-a', email_id: N_A }, { correo: MAIL_B, tutor: 'p-b', email_id: N_B }]
+const MAIL_A2 = 'tutora2@example.invalid'
+const TUTORES = [{ correo: MAIL_A, tutor: 'p-a', email_id: N_A }, { correo: MAIL_A2, tutor: 'p-a', email_id: N_A2 }, { correo: MAIL_B, tutor: 'p-b', email_id: N_B }]
 
 /** Una EJECUCIÓN nueva de Apps Script: memoria limpia, y la caché que se le pase. */
-function ejecucion (fuente, cache = new Map(), kmsCaido = false) {
+function ejecucion (fuente, cache = new Map(), kmsCaido = false, op = {}) {
   const viajes = []
   const enviados = []
   const ctx = {
@@ -64,9 +78,12 @@ function ejecucion (fuente, cache = new Map(), kmsCaido = false) {
   const quien = (c) => TUTORES.find((t) => (c.n ? t.email_id === c.n : t.correo === c.correo)) || { correo: null, tutor: null, email_id: null }
   ctx.kmsProxy_ = (accion, cuerpo) => {
     viajes.push(accion)
+    if (accion === 'enr.renewApplicationSession') { op.renovado = cuerpo; return { resume_token: TOK_NUEVO, renewed: true } }
+    if (accion === 'enr.reponerEnlaceAnterior') { op.repuesto = cuerpo; return { repuesto: true } }
+    if (accion === 'enr.hydrateApplication') return { group: { enrollment_group_id: GID, resume_token: TOK_FICHA }, lookups: {}, persons: [] }
     if (accion === 'enr.expedienteDelToken') {
-      return { expediente: { enrollment_group_id: GID, resume_token: TOK, primary_email: MAIL_A, requester_person_id: 'p-a',
-        created_at: new Date().toISOString(), submitted_at: null, abandoned_at: null, school_id: 'KIS' } }
+      return { ...(cuerpo.buzones_del_enlace && 'duenos' in op ? { buzones_del_enlace: op.duenos } : {}), expediente: { enrollment_group_id: GID, resume_token: TOK, primary_email: MAIL_A, requester_person_id: 'p-a',
+        created_at: new Date().toISOString(), submitted_at: op.enviada ? '2026-01-01T00:00:00Z' : null, abandoned_at: null, school_id: 'KIS' } }
     }
     if (accion === 'enr.tutorQueRecupera') {
       if (kmsCaido) throw new Error('KMS caído')
@@ -74,12 +91,13 @@ function ejecucion (fuente, cache = new Map(), kmsCaido = false) {
     }
     return {}
   }
-  ctx._kmsPideQueEnvie_ = (_a, _t, destino) => { enviados.push(destino); return { sent: true } }
+  ctx._kmsPideQueEnvie_ = (_a, _t, destino, c) => { if (op.correoCae) throw new Error('no sale'); enviados.push(destino); op.contexto = c; return { sent: true } }
   return { ctx, viajes, enviados, cache }
 }
 
 const CONDUCE = ['sendVerificationCode_', '_identidadDelEnlace_', 'effectiveRecoveredEmail_', '_wzN_',
-  '_mintMagicLinkNonce_', '_consumeMagicLinkNonce_', 'hydrateSession_', '_kmsPideQueEnvie_', '_correoEsDeUnTutorDelExpediente_']
+  '_mintMagicLinkNonce_', '_consumeMagicLinkNonce_', 'hydrateSession_', '_kmsPideQueEnvie_', '_correoEsDeUnTutorDelExpediente_',
+  '_exigirQueElEnlaceSeaSuyo_', '_buzonesDelEnlace_', 'requireResumeToken_', 'sendMagicLink_', '_markStepUpFresh_', 'assertStepUpFresh_']
 
 function medir (fuente) {
   const fallos = []; let n = 0
@@ -140,6 +158,60 @@ function medir (fuente) {
     const e2 = ejecucion(fuente, e.cache)
     pide(e2, { recovered_email: MAIL_B })
     afirmar(e2.enviados[0] === MAIL_B, '(F) un fallo puntual se recuerda como «nadie» y deja fuera a ese tutor') }
+
+  // (H)
+  const puerta = (e, c) => { const p = { resume_token: TOK, ...c }; try { e.ctx.requireResumeToken_(p); return p } catch (x) { return x.code || x.message } }
+  { const op = { duenos: [N_A] }
+    const e = ejecucion(fuente, new Map(), false, op); const err = pide(e, { n: N_B })
+    afirmar(err === 'ENLACE_NO_VALIDO' && !e.enviados.length, '(H) con el enlace de un tutor se pide el código del otro (' + (err || e.enviados) + ')')
+    puerta(ejecucion(fuente, e.cache, false, op), { n: N_A })   // su dueño entra y deja la copia
+    const e2 = ejecucion(fuente, e.cache, false, op)
+    afirmar(puerta(e2, { n: N_B }) === 'ENLACE_NO_VALIDO' && !e2.viajes.length, '(H) desde la copia se admite el `n` del otro, o se vuelve a preguntar')
+    const p = puerta(ejecucion(fuente, new Map(), false, op), { recovered_email: MAIL_B })
+    afirmar(p.n === N_A && !p.recovered_email, '(H) con el enlace de un tutor y el correo del otro no se es su dueño')
+    const e3 = ejecucion(fuente, new Map(), false, op); pide(e3, { recovered_email: MAIL_B })
+    afirmar(e3.enviados[0] === MAIL_A, '(H) el código sale hacia el otro tutor declarando su correo')
+    afirmar(puerta(ejecucion(fuente, new Map(), false, op), { n: N_A }).n === N_A, '(H) el dueño no puede entrar con su propio enlace') }
+  // (I)
+  { const p = puerta(ejecucion(fuente, new Map(), false, { duenos: [N_A, N_A2] }), { n: N_A2 })
+    afirmar(p.n === N_A2, '(I) un tutor con dos buzones no entra por el segundo') }
+  // (J)
+  for (const op of [{ duenos: [] }, {}, { duenos: null }]) {
+    const e = ejecucion(fuente, new Map(), false, op); const err = pide(e, { n: N_B })
+    afirmar(e.enviados[0] === MAIL_B, '(J) sin saber de quién es el enlace, un tutor se queda sin su código (' + err + ')')
+    const e2 = ejecucion(fuente, e.cache, false, { duenos: [N_A] })
+    const otra = puerta(e2, { n: N_B })
+    if (op.duenos === null) afirmar(otra === 'ENLACE_NO_VALIDO', '(J) un «no se pudo mirar» se recuerda como si no tuviera dueño')
+    else afirmar(otra.n === N_B && !e2.viajes.length, '(J) «no se sabe» no se recuerda: un viaje más por petición')
+  }
+  // (K)
+  { const e = ejecucion(fuente)
+    e.ctx._markStepUpFresh_(GID, 'x', MAIL_A, 'pagina-1')
+    const con = (quien, pv) => { try { e.ctx.assertStepUpFresh_(GID, quien, pv); return 'pasa' } catch (x) { return x.code || x.message } }
+    afirmar(con(() => null, 'pagina-1') === 'KMS_UNREACHABLE', '(K) sin poder comprobar quién es, vale la marca de otro (' + con(() => null, 'pagina-1') + ')')
+    afirmar(con(() => MAIL_A, 'pagina-1') === 'pasa', '(K) su dueño deja de pasar')
+    afirmar(con(() => MAIL_B, 'pagina-1') === 'STEPUP_REQUIRED', '(K) a otro tutor no se le pide su código')
+    e.ctx._markStepUpFresh_(GID, 'x', '', 'pagina-1')
+    afirmar(con(() => null, 'pagina-1') === 'pasa', '(K) una marca sin buzón deja de valer') }
+  // (L)
+  { const e = ejecucion(fuente, new Map(), false, { duenos: [N_B] })
+    e.ctx._mintMagicLinkNonce_(TOK, GID, MAIL_B)
+    const h = e.ctx.hydrateSession_({ resume_token: TOK, n: N_B })
+    afirmar(h.pii_gated !== true && h.group && h.group.resume_token === TOK, '(L) la hidratación le da a un tutor el enlace de la ficha, que puede ser el del otro')
+    afirmar(!JSON.stringify(h).includes('buzones') && !JSON.stringify(h).includes(N_B), '(L) la lista de buzones viaja al navegador') }
+  // (M)
+  for (const enviada of [false, true]) {
+    const op = { duenos: [N_B], enviada }
+    const e = ejecucion(fuente, new Map(), false, op); let err = ''
+    try { e.ctx.sendMagicLink_({ resume_token: TOK, n: N_B }) } catch (x) { err = x.message }
+    const c = op.contexto || {}
+    afirmar(e.enviados[0] === MAIL_B, '(M) «guardar y seguir» manda el enlace al otro tutor (' + (err || e.enviados) + ')')
+    afirmar(op.renovado && op.renovado.n === N_B && String(c.resume_url).includes(TOK_NUEVO + '?n=' + N_B),
+      '(M) no se le manda su enlace propio' + (enviada ? ' con la solicitud enviada' : ''))
+    afirmar(String(c.report_url).includes(TOK_NUEVO + '?n=' + N_B), '(M) «esto no es mío» no dice de quién es el enlace y no se reconocería')
+    const op2 = { duenos: [N_B], enviada, correoCae: true }
+    try { ejecucion(fuente, new Map(), false, op2).ctx.sendMagicLink_({ resume_token: TOK, n: N_B }) } catch (x) { /* se propaga */ }
+    afirmar(op2.repuesto && op2.repuesto.token_anterior === TOK && op2.repuesto.n === N_B, '(M) si el correo no sale, su enlace no se repone') }
   return { fallos, n }
 }
 
@@ -157,6 +229,16 @@ const ROTURAS = [
   ['sin comprobar, se manda igual', cambia('if (!personaEmail && p && p.resume_token && (p.n || p.recovered_email)) {', 'if (false) {'), '(F)'],
   ['el fallo se recuerda como «nadie»', cambia("no se pudo identificar el buzón: ' + e.message));\n    return null;", "no se pudo identificar el buzón: ' + e.message));\n    email = null;"), '(F)'],
   ['la respuesta con candado vuelve a decir el correo', cambia('delete group.primary_email;', ''), '(G)'],
+  ['la puerta no mira de quién es el enlace', cambia('  _exigirQueElEnlaceSeaSuyo_(payload, token);\n', ''), '(H)'],
+  ['la copia vale sin saber el dueño', cambia('_buzonesDelEnlace_(token) ? _cabeceraDeLaCopia_(token) : null', '_cabeceraDeLaCopia_(token)'), '(J)'],
+  ['solo cuenta el primer buzón', cambia('suyos.indexOf(String(payload.n).trim()) !== -1', 'suyos[0] === String(payload.n).trim()'), '(I)'],
+  ['«no se sabe» deja fuera a todos', cambia('!suyos || !suyos.length) return;', '!suyos) return;'), '(J)'],
+  ['el «no se pudo mirar» se recuerda', cambia('  if (respuesta === null) return;\n', ''), '(J)'],
+  ['vuelve el comodín de la persona', cambia('if (marcada && !persona && enVentana) {', 'if (false) {'), '(K)'],
+  ['vuelve el enlace de la ficha', cambia(/    if \(data\.group\) data\.group\.resume_token = String\(p\.resume_token\)\.trim\(\);\n/, ''), '(L)'],
+  ['«guardar y seguir» no mira el enlace', cambia('const tutorDelEnlace = _esUuid_(p.n) ?', 'const tutorDelEnlace = false ?'), '(M)'],
+  ['una enviada vuelve a mandar el compartido', cambia('if (!grp.submitted_at || nEmailId) {', 'if (!grp.submitted_at) {'), '(M)'],
+  ['«esto no es mío» sin su tutor', cambia("REPORT_BASE_URL + tokenToSend + (nEmailId ? '?n=' + nEmailId : '')", 'REPORT_BASE_URL + tokenToSend'), '(M)'],
 ]
 
 let v

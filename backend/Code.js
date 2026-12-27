@@ -839,6 +839,58 @@ function _cabeceraDeLaCopia_(token) {
 }
 
 /**
+ * F-02 (auditoría 2026-12-27) — DE QUIÉN ES CADA ENLACE: los buzones (`email_id`) del tutor que lo
+ * tiene. Lo contesta el KMS (`buzones_del_enlace`), que es quien guarda el enlace de cada uno.
+ *
+ * `[…]` = se sabe · `[]` = el KMS no lo sabe (enlace compartido de antes, o un KMS anterior) ⇒ todo
+ * como siempre · `null` = sin preguntar. ⛔ Vive FUERA de la copia de la puerta a propósito: esa
+ * copia se traslada al enlace nuevo al rotar, y el enlace viejo puede haber sido del OTRO tutor.
+ * ⛔ La lista no sale nunca hacia el navegador.
+ */
+var _BUZONES_MEMO_ = {};
+var BUZONES_DEL_ENLACE_TTL_S_ = 21600;   // un enlace no cambia de dueño; «no se sabe» dura la mitad de una hora
+function _claveBuzones_(token) {
+  return 'bzenl_' + sha256Hex_(Utilities.newBlob(String(token).trim()).getBytes()).slice(0, 40);
+}
+function _buzonesDelEnlace_(token) {
+  const t = String(token || '').trim();
+  if (_BUZONES_MEMO_[t]) return _BUZONES_MEMO_[t];
+  try {
+    const hit = CacheService.getScriptCache().get(_claveBuzones_(t));
+    if (hit) return hit === '-' ? [] : hit.split(',');
+  } catch (e) { /* sin memoria se pregunta en vivo */ }
+  return null;
+}
+/** Guarda lo que contestó el KMS. Un `null` suyo (no lo pudo mirar) vale solo para esta petición. */
+function _guardarBuzonesDelEnlace_(token, respuesta) {
+  const t = String(token || '').trim();
+  const lista = Array.isArray(respuesta) ? respuesta.filter(_esUuid_).map(String) : [];
+  _BUZONES_MEMO_[t] = lista;
+  if (respuesta === null) return;
+  try {
+    CacheService.getScriptCache().put(_claveBuzones_(t), lista.length ? lista.join(',') : '-',
+      lista.length ? BUZONES_DEL_ENLACE_TTL_S_ : COPIA_PUERTA_TTL_S_);
+  } catch (e) { /* best-effort */ }
+}
+/**
+ * EL ENLACE DE UN TUTOR SOLO DICE SER ESE TUTOR. Con el dueño sabido, un `n` ajeno se rechaza y una
+ * petición sin `n` se completa con el suyo, así que nada de lo que venga detrás —a qué buzón va el
+ * código, qué solicitud se enseña, a nombre de quién se escribe— puede hablar del otro.
+ * @private
+ */
+function _exigirQueElEnlaceSeaSuyo_(payload, token) {
+  const suyos = _buzonesDelEnlace_(token);
+  if (!payload || !suyos || !suyos.length) return;
+  if (_esUuid_(payload.n)) {
+    if (suyos.indexOf(String(payload.n).trim()) !== -1) return;
+    Logger.log('[F-02] el `n` declarado no es del tutor de este enlace (se rechaza)');
+    throw _rechazosDelEnlace_(null);
+  }
+  payload.n = suyos[0];
+  delete payload.recovered_email;
+}
+
+/**
  * Lo que la puerta hace con la ficha, venga de la copia o del KMS: aplicar los tres
  * rechazos, dejarla en la memoria de EJECUCIÓN (para `assertGroupEditable_` y para
  * `_expedienteDelToken_`) y comprobar el guardia de KAL-4.
@@ -858,6 +910,7 @@ function _puertaConLaCabecera_(payload, token, group) {
   if (payloadGroupId && payloadGroupId !== tokenGroupId) {
     throw new Error('Unauthorized: payload enrollment_group_id does not match resume_token grant');
   }
+  _exigirQueElEnlaceSeaSuyo_(payload, token);
   return tokenGroupId;
 }
 
@@ -893,7 +946,8 @@ function requireResumeToken_(payload, opciones) {
   // (la hidratación entera de la solicitud). Tomar el atajo dejaría la copia sin rehacer,
   // que es exactamente el hueco que esto viene a cerrar.
   if (!(opciones && (opciones.comprobarSubida || opciones.copiaCaliente))) {
-    const deLaCopia = _cabeceraDeLaCopia_(token);
+    // F-02: sin saber de quién es el enlace la copia no vale; se pregunta una vez y se recuerda.
+    const deLaCopia = _buzonesDelEnlace_(token) ? _cabeceraDeLaCopia_(token) : null;
     if (deLaCopia) {
       _dbgEv_('gate', 'requireResumeToken (copia)');
       return _puertaConLaCabecera_(payload, token, deLaCopia);
@@ -936,6 +990,7 @@ function requireResumeToken_(payload, opciones) {
     // así solo la provoca `_dejarElClicSinLlamadas_` y ninguna otra acción puede dispararla
     // metiendo una marca en su cuerpo. Sin ella, cero cambio hacia el KMS.
     copiaCaliente: (opciones && opciones.copiaCaliente) || null,
+    buzones: !_buzonesDelEnlace_(token),
   });
   if (!consulta.ok && !consulta.rechazo) {
     // NO se pudo PREGUNTAR (transporte). Se LANZA —como lanzaba `appsheetRequest_`, que aquí
@@ -1060,8 +1115,11 @@ function requireResumeToken_(payload, opciones) {
  * @private
  */
 function _dejarElClicSinLlamadas_(token, lang, datosDelTutor) {
+  const nPrevio = _N_DE_LA_PETICION_;
   try {
     if (!token) return;
+    // Con el `n` del destinatario el KMS reconoce también el enlace que es solo suyo.
+    _N_DE_LA_PETICION_ = (datosDelTutor && datosDelTutor.n) ? String(datosDelTutor.n) : nPrevio;
     // (1) LA PUERTA — el gate vivo deja su copia completa para el clic.
     //
     // ★ 2026-09-16 — Y EN LA MISMA PREGUNTA, LA COPIA CALIENTE ENTERA (Diego: «la copia en
@@ -1128,6 +1186,8 @@ function _dejarElClicSinLlamadas_(token, lang, datosDelTutor) {
     }
   } catch (e) {
     Logger.log(redact_('[_dejarElClicSinLlamadas_] non-fatal — ' + ((e && e.message) || e)));
+  } finally {
+    _N_DE_LA_PETICION_ = nPrevio;
   }
 }
 
@@ -2105,14 +2165,21 @@ function _leerMarcaStepUp_(enrollmentGroupId, personaEmail, huellaPagina, disc) 
     : '';
   const pagina = _huellaPaginaLimpia_(huellaPagina);
   const enVentana = !!exp && exp >= Date.now() && (!techo || techo >= Date.now());
-  // LA REGLA, y su límite declarado: la marca NO se transfiere entre DOS buzones
-  // conocidos y distintos. Cuando uno de los dos lados no consta, se deja pasar — así
-  // esto no rompe ningún camino que hoy no manda identidad, y no concede nada nuevo:
-  // para tener marca hay que haber recibido el código, que va al buzón del que opera.
+  // ⛔ F-02 — «no se ha podido comprobar quién eres» NO es «eres tú». La identidad solo falta cuando
+  // el KMS no contesta (quien no la declara cae al tutor 1), así que se dice eso: ni se deja pasar
+  // con la marca de otro, ni se le pide un código que no arreglaría nada.
+  if (marcada && !persona && enVentana) {
+    const errQ = new Error('No se pudo comprobar el enlace ahora mismo; inténtalo de nuevo en un momento');
+    errQ.code = 'KMS_UNREACHABLE';
+    throw errQ;
+  }
+  // LA REGLA: la marca NO se transfiere entre dos buzones distintos. Una marca SIN buzón
+  // (se acuñó sin poder identificarlo) no tiene con qué compararse y vale para quien opera:
+  // para tener marca hay que haber recibido el código, que va a su buzón.
   // Lo que cierra es lo que estaba abierto: los actos que SÍ llevan identidad
   // (consentimientos, confirmación de lectura, inicio de firma) ya no pueden hacerse
   // en nombre de un tutor con la marca que se ganó otro.
-  const mismaPersona = !marcada || !persona || marcada === persona;
+  const mismaPersona = !marcada || marcada === persona;
   // 2026-08-20 · MISMA REGLA, MISMO LÍMITE, para la página viva: dos huellas conocidas y
   // distintas NO se transfieren ⇒ una RECARGA (que pierde la variable de memoria y acuña
   // otra) vuelve a pedir el código. Cuando uno de los dos lados no consta se deja pasar,
@@ -2666,6 +2733,8 @@ function _wzCopiaAlDia_(p, respuestaDelKms) {
       language:        (p && p.language) ? String(p.language).trim() : null,
     });
     if (!data || typeof data !== 'object') return fuera('SIN_COPIA');
+
+    if (data.group) data.group.resume_token = token;   // F-02 — el de este tutor, no el de la ficha
 
     // Otro guardado se coló mientras pedíamos: lo que traemos ya no es lo último.
     if (_versionDeClase_(gid, 'hyd') !== vAntes) return fuera('OTRA_ESCRITURA_POR_MEDIO');
@@ -4433,10 +4502,15 @@ function sendMagicLink_(p) {
     // ⚠️ Va ANTES de renovar el token: la renovación lo ROTA, y el token viejo deja de
     //    resolver ⇒ preguntar después devolvería `n` vacío para toda familia con borrador.
     let nEmailId = null;
-    const tutorTecleado = p.recovered_email
+    // F-02 — primero el `n`: la puerta acaba de comprobar que es del tutor de este enlace.
+    const tutorDelEnlace = _esUuid_(p.n) ? _tutorQueRecupera_(p.resume_token, { n: String(p.n).trim() }) : null;
+    const tutorTecleado = (!(tutorDelEnlace && tutorDelEnlace.tutor && tutorDelEnlace.correo) && p.recovered_email)
       ? _tutorQueRecupera_(p.resume_token, { correo: p.recovered_email })
       : null;
-    if (tutorTecleado && tutorTecleado.tutor) {
+    if (tutorDelEnlace && tutorDelEnlace.tutor && tutorDelEnlace.correo) {
+      destEmail = tutorDelEnlace.correo;
+      nEmailId = tutorDelEnlace.email_id;
+    } else if (tutorTecleado && tutorTecleado.tutor) {
       destEmail = String(p.recovered_email).toLowerCase().trim();
       nEmailId = tutorTecleado.email_id;
     } else {
@@ -4456,7 +4530,9 @@ function sendMagicLink_(p) {
     // P1-B: la renovación la hace el KMS (enr.renewApplicationSession) — minta el token
     // nuevo server-side (CSPRNG) y lo persiste; si no pudo persistir (P72) devuelve
     // renewed:false con el token vivo (mismo fallback que el batch multi histórico).
-    let tokenToSend = grp.resume_token;
+    // F-02 — si no se puede renovar sale el enlace que ESTE tutor presentó; el de la ficha
+    // puede ser el del otro.
+    let tokenToSend = String(p.resume_token).trim();
     // ⛔ `2026-09-23-el-enlace-se-sustituye-antes-de-mandarlo` — lo que esta petición ROTA
     // de verdad, para poder deshacerlo si el correo no sale. Ver `_conLosEnlacesRotados_`.
     const rotaciones = [];
@@ -4464,8 +4540,10 @@ function sendMagicLink_(p) {
     // `③18.bis.15` se retiró entero (ver la lápida junto a `RESUME_TOKEN_TTL_MS_`): cada envío
     // rota el enlace y manda el nuevo, que es lo que hace que la gracia de los 10 minutos se
     // pueda acuñar sobre un token RECIÉN ROTADO en todo expediente rotable.
-    // ⛔ La regla de las ENVIADAS no se toca y sigue mandando ella: `!grp.submitted_at`.
-    if (!grp.submitted_at) {
+    // ⛔ Una ENVIADA no rota el enlace de la ficha (DL-E38), pero se pregunta igual: el KMS
+    // devuelve el PROPIO de este tutor, y no el que comparte con el otro (F-02). Sin tutor
+    // resuelto no hay a quién dárselo y sigue saliendo el de siempre.
+    if (!grp.submitted_at || nEmailId) {
       // ★ D213 — SE LE DICE AL KMS DE QUÉ TUTOR ES EL ENLACE QUE RENUEVA. Sin esto el KMS
       // solo puede tocar la casilla de la ficha, y el enlace del otro tutor se quedaría
       // apuntando a un valor que ya nadie tiene ⇒ la cancelación de D213, otra vez. El
@@ -4473,7 +4551,7 @@ function sendMagicLink_(p) {
       const touch = kmsProxy_('enr.renewApplicationSession', {
         resume_token: grp.resume_token, n: nEmailId || undefined,
       });
-      tokenToSend = (touch && touch.resume_token) || grp.resume_token;
+      tokenToSend = (touch && touch.resume_token) || tokenToSend;
       // ⛔ ②17 (2026-08-19) — AQUÍ SE ROTA EL ENLACE, así que la cabecera que la puerta dejó
       // en la memoria de EJECUCIÓN queda CADUCA: lleva dentro el `resume_token` VIEJO, que a
       // partir de esta línea ya no resuelve. Se OLVIDA en el acto —la vieja y la nueva— para
@@ -4524,7 +4602,8 @@ function sendMagicLink_(p) {
       return sendViaKmsNotify_('WIZARD_MAGIC_LINK', destEmail, {
         family_name:      '',
         resume_url:       resumeUrlP1,
-        report_url:       REPORT_BASE_URL + tokenToSend,
+        // El `n` va también aquí: es lo que permite reconocer el enlace propio de un tutor.
+        report_url:       REPORT_BASE_URL + tokenToSend + (nEmailId ? '?n=' + nEmailId : ''),
         gdpr_block:       _kmsRenderGdprBlock_(false),
         admissions_email: ADMISSIONS_EMAIL,
         // TIMELINE — viaja al KMS y acaba en la fila del trabajo. Cero datos de familia.
@@ -4541,7 +4620,7 @@ function sendMagicLink_(p) {
     // ★ «Dos llamadas menos al entrar» (2026-09-14) — el correo YA salió; ahora, con lo
     // que cuesta el envío y NO lo que cuesta el clic, se deja la copia de la puerta y la
     // del cuestionario listas para cuando esta familia pulse su enlace.
-    _dejarElClicSinLlamadas_(tokenToSend, langP1, { correo: destEmail });
+    _dejarElClicSinLlamadas_(tokenToSend, langP1, { correo: destEmail, n: nEmailId });
     return { sent: true, warm_ticket: _mintWarmTicket_([{ t: tokenToSend, n: nEmailId, e: destEmail, l: langP1, r: 1 }]) };
   } else if (p.primary_email) {
     // ── WIZ-ENUM (audit 2026-07-27): ACK CONSTANTE anti-enumeración (KAL-10) ──
@@ -4699,7 +4778,8 @@ function sendMagicLink_(p) {
       // enviadas (que el KMS no rota por diseño). El margen de `③18.bis.15` se retiró entero:
       // ver la lápida junto a `RESUME_TOKEN_TTL_MS_`.
       sorted.forEach(g => {
-        if (g.submitted_at) return; // submitted: send existing token, do not renew
+        // F-02: una enviada no rota la ficha, pero el KMS da el enlace PROPIO de este tutor.
+        if (g.submitted_at && !nPorExpediente[g.enrollment_group_id]) return;
         const _tRenov = Date.now();
         try {
           const touch = kmsProxy_('enr.renewApplicationSession', {
@@ -4721,6 +4801,8 @@ function sendMagicLink_(p) {
             rotaciones.push({ token_viejo: g.resume_token, token_nuevo: touch.resume_token,
                               grupo_id: g.enrollment_group_id,
                               n: nPorExpediente[g.enrollment_group_id] || null });
+          } else if (g.submitted_at && touch && touch.resume_token) {
+            newTokens[g.enrollment_group_id] = touch.resume_token;   // ya tenía el suyo: nada que deshacer
           } else {
             // KAL-11: redact group_id UUID.
             Logger.log(redact_('sendMagicLink_: token not renewed for group ' + g.enrollment_group_id + ' (KMS fallback — keeps live token)'));
@@ -4794,7 +4876,7 @@ function sendMagicLink_(p) {
           return sendViaKmsNotify_('WIZARD_MAGIC_LINK', p.primary_email, {
             family_name:      '',
             resume_url:       resumeUrlR,
-            report_url:       REPORT_BASE_URL + grps[0].resume_token,
+            report_url:       REPORT_BASE_URL + grps[0].resume_token + (nEmailId ? '?n=' + nEmailId : ''),
             gdpr_block:       _kmsRenderGdprBlock_(false),
             admissions_email: ADMISSIONS_EMAIL,
             lang:             lang,
@@ -4808,7 +4890,7 @@ function sendMagicLink_(p) {
         // ★ «Dos llamadas menos al entrar» (2026-09-14) — el correo YA salió; ahora, con lo
         // que cuesta el envío y NO lo que cuesta el clic, se deja la copia de la puerta y la
         // del cuestionario listas para cuando esta familia pulse su enlace.
-        _dejarElClicSinLlamadas_(grps[0].resume_token, lang, { correo: identityEmail });
+        _dejarElClicSinLlamadas_(grps[0].resume_token, lang, { correo: identityEmail, n: nEmailId });
         return _magicLinkConstantAck_(_mintWarmTicket_([{ t: grps[0].resume_token, n: nEmailId, e: identityEmail, l: lang, r: 1 }]));
       } else {
         // Un email_id por grupo (paralelo a los tokens): cada link lleva el `n` del email
@@ -4830,7 +4912,7 @@ function sendMagicLink_(p) {
           return sendViaKmsNotify_('WIZARD_MAGIC_LINK_MULTI', p.primary_email, {
             family_name:        '',
             resume_links_block: _kmsRenderResumeLinksBlock_(grps.map(g => g.resume_token), nEmailIds, lang),
-            report_url:         REPORT_BASE_URL + grps[0].resume_token,
+            report_url:         REPORT_BASE_URL + grps[0].resume_token + (nEmailIds[0] ? '?n=' + nEmailIds[0] : ''),
             admissions_email:   ADMISSIONS_EMAIL,
             // TIMELINE — viaja al KMS y acaba en la fila del trabajo. Cero datos de familia.
             _traza:             _trazaParaElKms_(trazaCorreo, 'WIZARD_MAGIC_LINK_MULTI'),
@@ -4845,7 +4927,7 @@ function sendMagicLink_(p) {
         // del cuestionario listas para cuando esta familia pulse su enlace.
         // Con VARIOS expedientes, cada uno tiene su propia puerta; el cuestionario es UNO
         // (tenant-estático) y el primero lo deja escrito para todos.
-        grps.forEach(g => _dejarElClicSinLlamadas_(g.resume_token, lang, { correo: identityEmail }));
+        grps.forEach((g, i) => _dejarElClicSinLlamadas_(g.resume_token, lang, { correo: identityEmail, n: nEmailIds[i] }));
         return _magicLinkConstantAck_(_mintWarmTicket_(grps.map((g, i) => ({ t: g.resume_token, n: nEmailIds[i] || null, e: identityEmail, l: lang, r: 1 }))));
       }
     } catch (eSend) {
@@ -5693,7 +5775,8 @@ function _expedienteDelToken_(resumeToken, opciones) {
   // hace falta ir al KMS igual (la cabecera ya la tenemos, pero la identidad no).
   var clave = _memoCabeceraClave_(token, tolerante);
   var yaResuelta = _memoCabeceraEjecucion_[clave];
-  if (yaResuelta && !nDisc && !correoDisc && !subida && !copiaCaliente) {
+  var buzones = !!(opciones && opciones.buzones);   // F-02 — solo lo pide la puerta
+  if (yaResuelta && !nDisc && !correoDisc && !subida && !copiaCaliente && !buzones) {
     return { ok: true, fila: yaResuelta, rechazo: null, motivo: null };
   }
 
@@ -5702,6 +5785,7 @@ function _expedienteDelToken_(resumeToken, opciones) {
   if (nDisc) cuerpo.n = nDisc; else if (correoDisc) cuerpo.correo = correoDisc;
   if (subida) cuerpo.comprobar_subida = subida;
   if (copiaCaliente) cuerpo.copia_caliente = copiaCaliente;
+  if (buzones) cuerpo.buzones_del_enlace = true;
 
   try {
     var r = kmsProxy_('enr.expedienteDelToken', cuerpo) || {};
@@ -5710,6 +5794,7 @@ function _expedienteDelToken_(resumeToken, opciones) {
     // repetir y memorizarlos convertiría un tropiezo puntual en el veredicto de toda la
     // petición.
     if (fila) _memoCabeceraEjecucion_[clave] = fila;
+    if (fila && buzones) _guardarBuzonesDelEnlace_(token, r.buzones_del_enlace);
     // ★ 0º.bis — la identidad viajó en la MISMA respuesta: se archiva donde
     // `_tutorQueRecupera_` la busca (mismo formato `{correo,tutor,email_id}`, misma
     // convención de clave — la pedida, y si resolvió por `n`, también la de su correo).
@@ -11662,6 +11747,8 @@ function warmBundle_(p) {
     var it0;
     try { it0 = JSON.parse(pRaw) || {}; } catch (ePp) { return { ok: false }; }
     if (!it0.t) return { ok: false };
+    // El vale lo acuñó este servidor: su `n` acompaña a lo que se le pregunte al KMS (kmsProxy_).
+    _N_DE_LA_PETICION_ = _esUuid_(it0.n) ? String(it0.n).trim() : '';
     if (it0.phase === 'mem') return _warmMembersDocsPhase_(it0);
     // `0º.vicies.quinquies` — fase 'sim': la simulación de cuotas del paso 7.
     if (it0.phase === 'sim') return _warmSimularCuotasPhase_(it0);
@@ -11907,6 +11994,9 @@ function hydrateSession_(p) {
       recovered_email: effRecoveredEmail || null,
       language:        (p && p.language) ? String(p.language).trim() : null,
     }) || {};
+    // F-02 — el enlace que vuelve al navegador es el que se presentó, nunca el de la ficha (que
+    // puede ser el del otro tutor). Lo mismo que ya hacen las dos ramas de la copia.
+    if (data.group) data.group.resume_token = String(p.resume_token).trim();
     try {
       // ①97 — el write-through del camino vivo usa el MISMO escritor que el disparador
       // del espejo: una sola forma de archivar una copia (clave, sobre y plazo).
@@ -12634,10 +12724,12 @@ function _rehacerLaCopiaDeUnTutor_(cache, groupId, n) {
     // ⛔ NI UN CANAL NUEVO: la MISMA acción que usa el camino vivo cuando falla la copia.
     var data = kmsProxy_('enr.hydrateApplication', {
       resume_token:    token,
+      n:               _esUuid_(n) ? n : undefined,   // el enlace propio de un tutor se reconoce por su `n`
       recovered_email: quien.correo,
       language:        null,
     });
     if (!data || typeof data !== 'object') return 'SIN_COPIA_NUEVA';
+    if (data.group) data.group.resume_token = token;
 
     var quienVuelve = _tutorDeLaCopia_(data, n, '');
     if (!quienVuelve || quienVuelve.correo !== quien.correo || quienVuelve.tutor !== quien.tutor) {

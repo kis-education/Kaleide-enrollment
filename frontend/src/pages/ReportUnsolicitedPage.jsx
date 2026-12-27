@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { gasCall } from '../api';
 import * as log from '../logger';
@@ -14,6 +14,9 @@ import * as log from '../logger';
  */
 export default function ReportUnsolicitedPage() {
   const { token } = useParams();
+  const [search] = useSearchParams();
+  // De qué tutor es el enlace: sin él, el servidor no reconoce el que es solo suyo.
+  const n = search.get('n') || undefined;
   const { t } = useTranslation();
   const [state, setState] = useState('pending'); // 'pending' | 'done' | 'error'
 
@@ -31,7 +34,7 @@ export default function ReportUnsolicitedPage() {
     // KAL-11: log only a token preview, never the full bearer secret.
     const tokenPreview = String(token).slice(0, 8) + '...';
     log.info('ReportUnsolicitedPage: reporting', { resume_token_preview: tokenPreview });
-    gasCall('reportUnsolicited', { resume_token: token })
+    gasCall('reportUnsolicited', { resume_token: token, n })
       .then(() => setState('done'))
       .catch(err => {
         log.warn('ReportUnsolicitedPage: backend returned error (treating as done)', { err: err && err.message });
@@ -39,7 +42,7 @@ export default function ReportUnsolicitedPage() {
         // even on partial failure (see reportUnsolicited_ try/catch in backend).
         setState('done');
       });
-  }, [token]);
+  }, [token, n]);
 
   return (
     <div style={{
