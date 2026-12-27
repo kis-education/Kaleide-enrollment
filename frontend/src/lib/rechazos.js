@@ -100,8 +100,9 @@ export const RECHAZOS_DEFINITIVOS = {
  */
 export function codigoDelDescarte(descartes) {
   if (!descartes || typeof descartes !== 'object') return undefined;
-  // Lo que se CAMBIÓ de otro tutor y no se guardó (DL-E49 §2). `fichas_de_otro_tutor_rechazadas` no
-  // vale para avisar: cuenta también la ficha ajena que solo viaja de vuelta, sin nada perdido.
+  // Se cambió el correo o el nombre de otro tutor que ya rellenó su ficha (DL-E49 §2/§3): el KMS no lo
+  // guarda. No se mira `fichas_de_otro_tutor_rechazadas`: un KMS anterior a esta clave cuenta ahí toda
+  // ficha ajena que viaja, y avisaría sin que nadie hubiera cambiado nada.
   // `> 0` y no «existe la clave»: un cero significa que no se descartó nada.
   if (Number(descartes.cambios_de_otro_tutor_no_guardados) > 0) return 'FICHAS_DE_OTRO_TUTOR_RECHAZADAS';
   // `0º.duodetricies` — los cinco descartes que el KMS ya envía. Todos `> 0`/`=== true`, nunca
