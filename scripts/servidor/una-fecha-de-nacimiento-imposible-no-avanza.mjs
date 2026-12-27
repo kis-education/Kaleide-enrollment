@@ -40,7 +40,9 @@ async function medir(lib, paso) {
   const i = paso.indexOf('const handleNext = () => {');
   if (i < 0) throw new Error('MEDICIÓN CIEGA: el paso 2 ya no tiene handleNext');
   const cuerpo = paso.slice(i);
-  const pide = cuerpo.indexOf("fechaDeNacimientoImposible(p.date_of_birth, new Date(), p.person_type_id === 'applicant')");
+  // El criterio vive en un ayudante que también usa lo que se manda al salir del paso sin avanzar.
+  if (!/const nacimientoImposible_ = \(p\) =>\s*fechaDeNacimientoImposible\(p\.date_of_birth, new Date\(\), p\.person_type_id === 'applicant'\);/.test(paso)) return 'el paso 2 no pide el criterio con su excepción del alumno por nacer';
+  const pide = cuerpo.search(/const que = nacimientoImposible_\(p\);\s*if \(que\) \{/);
   if (pide < 0 || pide > cuerpo.indexOf("onNext('persons', transformed")) return 'el paso 2 no lo comprueba antes de avanzar';
   for (const l of ['es', 'en']) for (const k of ['error.birth_date_future', 'error.birth_date_too_old']) {
     if (!JSON.parse(leer(`frontend/public/locales/${l}/translation.json`))[k]) return `falta ${k} en ${l}`;
@@ -53,6 +55,7 @@ const ROTURAS = [
   ['un alumno por nacer no cabe', LIB.replace('m + 10', 'm'), PASO],
   ['un tutor por nacer cabe', LIB.replace('antesDeNacer ? ', 'true ? '), PASO],
   ['el paso 2 deja de preguntarlo', LIB, PASO.split('fechaDeNacimientoImposible(p.').join('otra(p.')],
+  ['el paso 2 no lo mira al avanzar', LIB, PASO.replace('const que = nacimientoImposible_(p)', "const que = ''")],
 ];
 
 let rojo = null;
@@ -69,5 +72,5 @@ try {
     if (!/^MEDICIÓN CIEGA/.test(String(ciega))) rojo = 'un renombrado no sale MEDICIÓN CIEGA';
   }
 } catch (e) { rojo = e.message; }
-console.log(rojo ? `VEREDICTO: ROJO — ${rojo}` : `VEREDICTO: VERDE — ${CASOS.length + 5} afirmaciones`);
+console.log(rojo ? `VEREDICTO: ROJO — ${rojo}` : `VEREDICTO: VERDE — ${CASOS.length + 6} afirmaciones`);
 process.exit(rojo ? 1 : 0);

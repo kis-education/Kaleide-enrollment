@@ -36,6 +36,9 @@ import { lecturasFallidas, sinLecturasFallidas } from '../lib/lecturaConfirmada'
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 
+/** La huella de un guardado: para no mandar dos veces seguidas exactamente lo mismo. */
+const huellaDelPaso_ = (stepKey, data) => stepKey + '\u0000' + JSON.stringify(data ?? null);
+
 export default function WizardPage() {
   const { t, i18n }                     = useTranslation();
   const navigate                        = useNavigate();
@@ -564,6 +567,7 @@ export default function WizardPage() {
       log.info(`WizardPage: step "${stepKey}" clean — skipping save`);
     }
     if (needsSave) {
+      ultimaDescargaRef.current = huellaDelPaso_(stepKey, data);
       log.info(`WizardPage: step "${stepKey}" dirty — encolando save en background`, { data });
       // Data-layer pieza 2: encolar una FACTORY (no una promesa ya iniciada) para que
       // la cola FIFO ejecute este save EN ORDEN tras el anterior (preserva la
@@ -597,9 +601,12 @@ export default function WizardPage() {
           if (stepKey === 'persons' && saveResult?._debug?.personIdMap?.length) {
             const map = {};
             saveResult._debug.personIdMap.forEach(({ _uid, person_id }) => { if (_uid) map[_uid] = person_id; });
-            const updated = data.map(p => ({ ...p, person_id: p.person_id || (p._uid && map[p._uid]) || undefined }));
-            log.debug('WizardPage: stamping personIdMap into stepData.persons', { map, updated_ids: updated.map(p => ({ _uid: p._uid, person_id: p.person_id })) });
-            updateStep('persons', updated);
+            log.debug('WizardPage: stamping personIdMap into stepData.persons', { map });
+            // Sobre lo que hay AHORA, no sobre lo que se mandó: si mientras volaba se ha escrito algo
+            // más, reponer lo enviado lo desharía en pantalla.
+            updateStep('persons', (ahora) => (ahora?.length ? ahora : data).map(p => ({
+              ...p, person_id: p.person_id || (p._uid && map[p._uid]) || undefined,
+            })));
           }
           log.debug(`WizardPage: calling markStepSaved("${stepKey}") with saved data`, data);
           markStepSaved(stepKey, data);
@@ -665,21 +672,27 @@ export default function WizardPage() {
    * ya lo ve limpio por sí solo.
    */
   const ultimaDescargaRef = useRef('');
+  /**
+   * Manda lo tecleado en el paso abierto y aún sin guardar. Lo piden las DOS formas de dejar un paso
+   * sin pulsar «Continuar»: irse de la página y volver al paso anterior.
+   */
+  const mandarLoTecleado = () => {
+    const borrador = enrollmentGroupId ? leerBorradorDelPaso() : null;
+    if (!borrador) return;
+    // Lo que un paso guarda por otra puerta (el apoyo educativo, las respuestas): cada uno sabe si
+    // tiene algo nuevo que mandar.
+    if (borrador.ademas) borrador.ademas();
+    if (!borrador.stepKey || !isStepDirty(borrador.stepKey, borrador.data)) return;
+    // Anti-tormenta: la MISMA huella no se manda dos veces seguidas. No sustituye a
+    // `isStepDirty` —que es quien decide de verdad—: cubre la ventana en que el guardado
+    // ya salió pero todavía no ha aterrizado.
+    if (huellaDelPaso_(borrador.stepKey, borrador.data) === ultimaDescargaRef.current) return;
+    log.info('WizardPage: se deja el paso sin «Continuar» — mandando lo tecleado', { stepKey: borrador.stepKey });
+    encolarGuardadoDelPaso(borrador.stepKey, borrador.data, borrador.extra || null, currentStep);
+  };
   useEffect(() => {
     const mandarLoPendiente = () => {
-      if (document.visibilityState !== 'hidden') return;
-      const borrador = leerBorradorDelPaso();
-      if (!borrador || !borrador.stepKey) return;
-      if (!enrollmentGroupId) return;
-      if (!isStepDirty(borrador.stepKey, borrador.data)) return;
-      // Anti-tormenta: la MISMA huella no se manda dos veces seguidas. No sustituye a
-      // `isStepDirty` —que es quien decide de verdad—: cubre la ventana en que el guardado
-      // ya salió pero todavía no ha aterrizado.
-      const huella = borrador.stepKey + '\u0000' + JSON.stringify(borrador.data ?? null);
-      if (huella === ultimaDescargaRef.current) return;
-      ultimaDescargaRef.current = huella;
-      log.info('WizardPage: la pantalla se oculta — mandando lo tecleado y sin guardar', { stepKey: borrador.stepKey });
-      encolarGuardadoDelPaso(borrador.stepKey, borrador.data, borrador.extra || null, currentStep);
+      if (document.visibilityState === 'hidden') mandarLoTecleado();
     };
     document.addEventListener('visibilitychange', mandarLoPendiente);
     window.addEventListener('pagehide', mandarLoPendiente);
@@ -729,6 +742,7 @@ const handleNext = async (stepKey, data, extra = null) => {
     addCompletedStep(currentStep);
     const prevStep = Math.max(currentStep - 1, 0);
     log.info(`WizardPage: going back to step ${prevStep}`);
+    mandarLoTecleado();   // antes de soltar el paso: después ya no hay a quién preguntarle
     setCurrentStep(prevStep);
     window.scrollTo(0, 0);
   };

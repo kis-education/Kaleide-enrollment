@@ -469,6 +469,7 @@ export function WizardProvider({ children }) {
     try { return leer() || null; } catch { return null; }
   }, []);
 
+  const colasPropiasRef = useRef({});   // el último envío independiente de cada clave
   const encolarUno = useCallback((guardado) => {
     const envio = guardadosFallidosRef.current.sale(guardado);
     const { fn: saveFn, independiente } = envio;
@@ -476,8 +477,10 @@ export function WizardProvider({ children }) {
     marcarEstadoDeGuardado_('saving');
     const _t0 = Date.now();                          // DBG-SESSION timing
     log.info('[DBG savequeue] enqueue', { pending: pendingCountRef.current, independiente });
+    // Un independiente no espera a los demás pasos, pero SÍ al anterior de lo mismo: dos envíos del
+    // cuestionario a la vez podrían llegar cruzados y quedarse con el viejo.
     const run = independiente
-      ? Promise.resolve().then(() => saveFn())       // sin esperar a nadie: no depende de nadie
+      ? (colasPropiasRef.current[envio.clave] || Promise.resolve()).then(() => saveFn())
       : saveTailRef.current
         .catch(() => {})               // un fallo previo no debe abortar la cola
         .then(() => saveFn());         // ejecuta EN ORDEN tras el anterior
@@ -512,6 +515,7 @@ export function WizardProvider({ children }) {
     );
     if (!independiente) saveTailRef.current = seguimiento;
     else {
+      colasPropiasRef.current[envio.clave] = seguimiento;   // `seguimiento` nunca rechaza
       sueltosRef.current.push(seguimiento);
       seguimiento.then(() => { sueltosRef.current = sueltosRef.current.filter(p => p !== seguimiento); });
     }
@@ -1425,8 +1429,9 @@ export function WizardProvider({ children }) {
   }, []);
 
   const updateStep = useCallback((stepKey, data) => {
-    log.debug(`updateStep: ${stepKey}`, data);
-    setStepData(prev => ({ ...prev, [stepKey]: data }));
+    const esFuncion = typeof data === 'function';   // recibe lo que hay ahora y devuelve lo nuevo
+    log.debug(`updateStep: ${stepKey}`, esFuncion ? undefined : data);
+    setStepData(prev => ({ ...prev, [stepKey]: esFuncion ? data(prev[stepKey]) : data }));
   }, []);
 
   const hydrateFromResume = useCallback((data, opts) => {

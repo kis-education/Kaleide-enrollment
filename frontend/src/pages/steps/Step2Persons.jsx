@@ -13,6 +13,7 @@ import { parseBool, preparePersonForUI, preparePersonsForUI, deriveSameAddressFl
 import { confirmarYQuitar } from '../../lib/quitar';
 import { cuantosTutores } from '../../lib/tutoresDeLaSolicitud';
 import { fechaDeNacimientoImposible, edadCumplida } from '../../lib/fechaDeNacimiento';
+import { personasAMedias } from '../../lib/loTecleado';
 import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor } from '../../api';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
@@ -1160,6 +1161,10 @@ function rescatarTelefonosDeLaPantalla(persons, paises = COUNTRIES) {
   }));
 }
 
+/** ¿La fecha de nacimiento de esta persona es imposible? A un alumno se le puede apuntar antes de nacer. */
+const nacimientoImposible_ = (p) =>
+  fechaDeNacimientoImposible(p.date_of_birth, new Date(), p.person_type_id === 'applicant');
+
 export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePending }) {
   const { t, i18n } = useTranslation();
   const {
@@ -1316,11 +1321,15 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   // Continuar; con esto, el único oyente de `WizardPage` puede preguntarlo cuando la pantalla
   // se oculta y mandarlo por la MISMA cola. ⛔ No persiste nada: es una función en memoria
   // (KAL-7). **Añadir otro paso cuesta exactamente estas cuatro líneas.**
-  const personsRef = useRef(persons);
-  personsRef.current = persons;
-  useEffect(() => registrarBorradorDelPaso(
-    () => ({ stepKey: 'persons', data: personsRef.current })
-  ), [registrarBorradorDelPaso]);
+  // Sale con la forma que lee el servidor, no con la de la pantalla: tal cual se perdían la
+  // nacionalidad, el documento de identidad y un teléfono recién escrito, que aquí son campos sueltos.
+  const aGuardar = () => rescatarTelefonosDeLaPantalla(persons, paisesEfectivos).map(transformPersonForSave);
+  const borradorRef = useRef(null);
+  borradorRef.current = () => {
+    const data = locked ? null : personasAMedias(aGuardar(), stepData.persons, nacimientoImposible_);
+    return data && { stepKey: 'persons', data };
+  };
+  useEffect(() => registrarBorradorDelPaso(() => borradorRef.current()), [registrarBorradorDelPaso]);
 
   const [err, setErr] = useState('');
   // ②27 — cuando el servidor pide el código de un solo uso para QUITAR: guarda el gesto
@@ -1493,7 +1502,7 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   const handleBack = () => {
     // 18.bis.21 — volver atrás tampoco puede tirar un número escrito y válido: se rescata
     // lo de la pantalla igual que al avanzar (lo inválido no se guarda, se queda como está).
-    updateStep('persons', rescatarTelefonosDeLaPantalla(persons, paisesEfectivos).map(transformPersonForSave));
+    updateStep('persons', aGuardar());
     onBack();
   };
 
@@ -1550,7 +1559,7 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
     // Un año a medio teclear («0020») lo da por bueno la casilla de fecha, y de ahí salen la edad y el
     // nivel. Se para AQUÍ: el KMS recibe el paso por una cola, y negarse allí perdería el paso entero.
     for (const p of persons) {
-      const que = fechaDeNacimientoImposible(p.date_of_birth, new Date(), p.person_type_id === 'applicant');
+      const que = nacimientoImposible_(p);
       if (que) {
         markInvalid([`${pkey(p)}:date_of_birth`]);
         setErr(t(que === 'FUTURA' ? 'error.birth_date_future' : 'error.birth_date_too_old', { name: etiquetaDe(p) }));

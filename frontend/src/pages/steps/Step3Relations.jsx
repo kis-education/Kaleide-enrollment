@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
 import { translateRelationLabel } from '../../utils/enumLabels';
@@ -7,6 +7,7 @@ import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import { hayTutoresQueNoVeo } from '../../lib/tutoresDeLaSolicitud';
+import { vinculosAGuardar, vinculosAMedias } from '../../lib/loTecleado';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
 function parseBool(val) {
@@ -82,7 +83,7 @@ function buildInitialRelations(persons, existingRelations) {
 
 export default function Step3Relations({ onNext, onBack, locked, onUnlock, savePending }) {
   const { t, i18n } = useTranslation();
-  const { stepData, updateStep } = useWizard();
+  const { stepData, updateStep, registrarBorradorDelPaso } = useWizard();
 
   const persons    = stepData.persons || [];
   const guardians  = persons.filter(p => p.person_type_id === 'guardian');
@@ -116,6 +117,14 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
       return merged;
     }));
   };
+
+  // Lo escrito sale también al volver atrás o al irse de la página (`mandarLoTecleado`, WizardPage).
+  const borradorRef = useRef(null);
+  borradorRef.current = () => {
+    const data = locked ? null : vinculosAMedias(relations);
+    return data && { stepKey: 'relations', data };
+  };
+  useEffect(() => registrarBorradorDelPaso(() => borradorRef.current()), [registrarBorradorDelPaso]);
 
   const handleBack = () => {
     updateStep('relations', relations);
@@ -176,19 +185,10 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
     // ÚNICA tarjeta que esta pantalla pinta por pareja. Medido antes de retirar el
     // empujón; el camino `vinculo-hermanos-una-sola-fila` de la batería lo afirma.
     //
-    // Strip _kind (UI-only) before saving so baseline comparison stays stable.
-    const relationsToSave = [];
-    relations.forEach(r => {
-      // eslint-disable-next-line no-unused-vars
-      const { _kind, _RowNumber, ...rClean } = r;
-      relationsToSave.push(rClean);
-    });
     updateStep('relations', relations);
-    // Sort by relation_id so the order matches the baseline seeded in hydrateFromResume
-    // (also sorted by relation_id). AppSheet API response order is arbitrary and differs
-    // from buildInitialRelations order (guardians × applicants), causing false-positive
-    // dirty saves on every resume.
-    relationsToSave.sort((a, b) => (a.relation_id || '').localeCompare(b.relation_id || ''));
+    // Sin `_kind` (es de la pantalla) y ordenados por `relation_id`, como el baseline que siembra
+    // `hydrateFromResume`: si no, reanudar daría siempre un guardado de más.
+    const relationsToSave = vinculosAGuardar(relations);
     log.info('Step3: onNext relations (relationsToSave)', relationsToSave);
     onNext('relations', relationsToSave);
   };

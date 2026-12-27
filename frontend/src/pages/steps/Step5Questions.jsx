@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../../context/WizardContext';
 import { gasCall, fetchQuestions, readQuestionsCacheSync } from '../../api';
@@ -12,7 +12,7 @@ import * as log from '../../logger';
 export default function Step5Questions({ onNext, onBack, locked, onUnlock, savePending }) {
   const { t, i18n }  = useTranslation();
   const { enrollmentGroupId, resumeToken, stepData, updateStep, enqueueSave, recoveryNonce,
-          programaDeLaSolicitud,
+          programaDeLaSolicitud, registrarBorradorDelPaso,
           // ★ 2026-09-23 — sube cuando el latido descubre que el colegio cambió una pregunta.
           // Va en las dependencias de la carga de abajo: así el cuestionario se vuelve a pedir
           // aunque esta pantalla YA esté montada. Sin esto, quien está mirando el paso 5 no se
@@ -102,7 +102,9 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
     }
   }, [sets, persons, responses, loading]); // eslint-disable-line
 
-  const setResponse = (key, val) => setResponses(prev => ({ ...prev, [key]: val }));
+  // ¿Se ha contestado algo que todavía no haya salido? Lo mira quien deja el paso sin «Continuar».
+  const sinMandar = useRef(false);
+  const setResponse = (key, val) => { sinMandar.current = true; setResponses(prev => ({ ...prev, [key]: val })); };
 
   // Lo que el colegio declaró obligatorio se contesta antes de seguir. Se SEÑALA al pulsar «Continuar»
   // (no al abrir: nadie ha dejado nada sin contestar todavía) y se apaga solo según se contesta.
@@ -132,7 +134,13 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
     onBack();
   };
 
+  // Lo contestado sale también al volver atrás o al irse de la página (`mandarLoTecleado`, WizardPage).
+  const borradorRef = useRef(null);
+  borradorRef.current = () => (locked ? null : { ademas: () => { if (sinMandar.current) guardarLoContestado(); } });
+  useEffect(() => registrarBorradorDelPaso(() => borradorRef.current()), [registrarBorradorDelPaso]);
+
   const guardarLoContestado = () => {
+    sinMandar.current = false;
     // Batch-save all responses
     // ⛔ `0º.tricies.septtricies` §9.4 — AQUÍ EL VACÍO SOLO PUEDE SER UN DEFECTO.
     // Aquí vivía `respondent_id: respondentId || enrollmentGroupId`, que archivaba la

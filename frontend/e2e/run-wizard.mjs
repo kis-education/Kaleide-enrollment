@@ -12732,6 +12732,120 @@ async function caminoLoTecleadoNoMuere(page, base) {
 
 
 /**
+ * VOLVER ATRÁS, O IRSE DE LA PÁGINA, NO PIERDE LO ESCRITO EN NINGÚN PASO (v2872).
+ *
+ * «Atrás» no mandaba nada, y al irse de la página solo salía el paso de personas —y sin la nacionalidad,
+ * el documento ni un teléfono recién escrito—. Se mide paso a paso, por las dos salidas, que lo escrito
+ * llega al servidor; que un año a medio teclear no; y que pasar por un paso sin tocarlo no manda nada.
+ */
+async function caminoVolverAtrasNoPierde(page, base) {
+  const c = new Camino('volver-atras-no-pierde-lo-escrito')
+  scenario.stage = 'lista_para_enviar'
+  const visible = (v) => page.evaluate((estado) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => estado })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => estado === 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, v)
+  const irse = async () => { await visible('hidden'); await page.waitForTimeout(LATENCY + 700); await visible('visible') }
+  const atras = async () => { await page.click('button.btn-secondary-kis:not(:has(i.bi-pencil))'); await page.waitForTimeout(LATENCY + 700) }
+  const pasos = (cual) => llamadas('saveStep').filter(l => l.payload.step === cual).map(l => l.payload.payload)
+  const escrituras = () => ['saveStep', 'saveNeae', 'saveResponses'].map(a => llamadas(a).length).join()
+  const valores = (sel) => sel.locator('option').evaluateAll(os => os.map(o => o.value).filter(Boolean))
+  const abrir = async (indice) => {
+    await desbloquear(page); await page.waitForTimeout(400)
+    return c.afirmar(`ANCLA · se llega al paso ${indice}`, await dondeEstoy(page) === indice, `paso ${await dondeEstoy(page)}`)
+  }
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await atras(); await atras()                                    // repaso, documentos, cuestionario
+
+    // Cuestionario
+    if (!await abrir(4)) return c
+    c.evidencia.elementos = (await page.$$('input, textarea, select')).length
+    const texto = page.locator('textarea, input[type="text"]').first()
+    const dichas = () => llamadas('saveResponses').map(l => (l.payload.responses || []).map(r => r.response_text).join('|'))
+    await texto.fill('Escrito y me voy')
+    await irse()
+    c.afirmar('cuestionario · al irse de la página sale lo contestado', dichas().length === 1 && dichas()[0].includes('Escrito y me voy'), JSON.stringify(dichas()))
+    await irse()
+    c.afirmar('cuestionario · irse otra vez sin tocar nada no lo repite', dichas().length === 1, JSON.stringify(dichas()))
+    await texto.fill('Escrito y vuelvo')
+    await atras()
+    c.afirmar('cuestionario · «Atrás» manda lo contestado', dichas().length === 2 && dichas()[1].includes('Escrito y vuelvo'), JSON.stringify(dichas()))
+
+    // Salud y apoyo educativo
+    if (!await abrir(3)) return c
+    const sugerencia = page.locator('.border.rounded.mt-1 > div').first()
+    await page.locator('[data-testid="neae-cat-search"]').first().fill('Necesidad E2E')
+    await sugerencia.click()
+    await page.locator('.input-group input.form-control').first().click()
+    await sugerencia.click()
+    await irse()
+    c.afirmar('salud · al irse salen la salud y el apoyo educativo',
+      pasos('health').length === 1 && pasos('health')[0].some(h => (h.allergies || []).length > 0) && llamadas('saveNeae').length === 1,
+      `salud ${JSON.stringify(pasos('health'))}, apoyo ${llamadas('saveNeae').length}`)
+    await page.locator('.mt-2.d-flex.flex-column.gap-2 input').first().fill('Con cuidado')
+    await atras()
+    c.afirmar('salud · «Atrás» manda lo añadido después, y el apoyo que no cambió no se repite',
+      pasos('health').length === 2 && JSON.stringify(pasos('health')[1]).includes('Con cuidado') && llamadas('saveNeae').length === 1,
+      `salud ${JSON.stringify(pasos('health'))}, apoyo ${llamadas('saveNeae').length}`)
+
+    // Vínculos
+    if (!await abrir(2)) return c
+    const parentesco = page.locator('select.form-select').first()
+    const antes = await parentesco.inputValue()
+    const otro = (await valores(parentesco)).find(v => v !== antes)
+    const conElOtro = (envio) => (envio || []).filter(r => r.relation_type_id === otro).length
+    await parentesco.selectOption(otro)
+    await irse()
+    c.afirmar('vínculos · al irse sale el parentesco cambiado', pasos('relations').length === 1 && conElOtro(pasos('relations')[0]) > 0, JSON.stringify(pasos('relations')))
+    c.afirmar('vínculos · sin campos de la pantalla y todos con su parentesco', pasos('relations').flat().every(r => !('_kind' in r) && r.relation_type_id), JSON.stringify(pasos('relations')))
+    await parentesco.selectOption(antes)
+    await atras()
+    c.afirmar('vínculos · «Atrás» manda el último', pasos('relations').length === 2 && conElOtro(pasos('relations')[1]) === conElOtro(pasos('relations')[0]) - 1, JSON.stringify(pasos('relations')))
+
+    // Personas
+    if (!await abrir(1)) return c
+    const pais = page.locator('select[data-testid^="nationality-"]').first()
+    const quien = (await pais.getAttribute('data-testid')).replace('nationality-', '')
+    const de = (envio) => (envio || []).find(p => p.person_id === quien) || {}
+    const antesPais = await pais.inputValue()
+    const nuevoPais = (await valores(pais)).find(v => v !== antesPais)
+    await pais.selectOption(nuevoPais)
+    const tipoDoc = page.locator(`select[data-testid="id-type-${quien}"]`)
+    await tipoDoc.selectOption((await valores(tipoDoc))[0])
+    await tipoDoc.locator('xpath=../following-sibling::div[1]//input').fill('E2E-0001')
+    await page.locator('input[type="tel"]').first().fill('612345678')   // sin salir del campo
+    const nacio = page.locator(`[data-testid="nacimiento-${quien}"]`)
+    const fechaBuena = await nacio.inputValue()
+    await nacio.fill('0020-09-01')
+    await irse()
+    const primero = de(pasos('persons')[0])
+    c.afirmar('personas · al irse sale la nacionalidad', JSON.stringify(primero.nationalities || []).includes(nuevoPais), JSON.stringify(primero.nationalities))
+    c.afirmar('personas · y el documento de identidad', JSON.stringify(primero.ids || []).includes('E2E-0001'), JSON.stringify(primero.ids))
+    c.afirmar('personas · y el teléfono recién escrito', JSON.stringify(pasos('persons')[0] || []).includes('612345678'), JSON.stringify((pasos('persons')[0] || []).map(p => p.phones)))
+    c.afirmar('personas · un año a medio teclear no sustituye a la fecha que había', pasos('persons').length === 1 && (primero.date_of_birth || '') === fechaBuena, `${primero.date_of_birth} / ${fechaBuena}`)
+    c.afirmar('personas · y en pantalla sigue lo que estaba tecleando', await nacio.inputValue() === '0020-09-01', await nacio.inputValue())
+    await nacio.fill('1984-03-02')
+    await atras()
+    c.afirmar('personas · «Atrás» manda la fecha terminada', pasos('persons').length === 2 && de(pasos('persons')[1]).date_of_birth === '1984-03-02', JSON.stringify(pasos('persons').map(p => de(p).date_of_birth)))
+    c.afirmar('se ha vuelto hasta el primer paso', await dondeEstoy(page) === 0, `paso ${await dondeEstoy(page)}`)
+
+    // Sin tocar nada no se manda nada, y lo escrito sigue ahí.
+    if (!await continuar(c, page, 1, 'inicio, sin tocar')) return c
+    await desbloquear(page); await page.waitForTimeout(300)
+    c.afirmar('al volver a entrar en personas sigue lo escrito', await pais.inputValue() === nuevoPais && await nacio.inputValue() === '1984-03-02', `${await pais.inputValue()}, ${await nacio.inputValue()}`)
+    const alEntrar = escrituras()
+    await irse(); await atras()
+    c.afirmar('pasar por un paso sin tocarlo no manda nada', escrituras() === alEntrar, `${alEntrar} → ${escrituras()}`)
+    c.evidencia.llamadas = calls.length
+    await esperarSilencioDeRed(15000, 800)
+    return c
+  } finally { scenario.stage = 'hasta_preguntas' }
+}
+
+
+/**
  * `0º.tricies.quattuortricies` — EL IPHONE NO SE LLEVA LA SESIÓN POR DELANTE.
  *
  * En iPhone, irse a otra app aborta las peticiones en vuelo — Safari/WebKit cierra los
@@ -13881,6 +13995,7 @@ const CAMINOS = [
   { nombre: 'guardar-paso',        fn: caminoGuardarPaso,        minLlamadas: 1, minElementos: 11 },
   { nombre: 'lo-tecleado-no-muere-con-la-pagina', fn: caminoLoTecleadoNoMuere,
     minLlamadas: 1, minElementos: 1 },
+  { nombre: 'volver-atras-no-pierde-lo-escrito', fn: caminoVolverAtrasNoPierde, minLlamadas: 8, minElementos: 1 },
   // ①31 — la familia que se incorpora a mitad de curso no puede quedarse encerrada en el paso 1.
   { nombre: 'fecha-a-mitad-de-curso', fn: caminoFechaAMitadDeCurso, minLlamadas: 1, minElementos: 11 },
   { nombre: 'subir-documento',     fn: caminoSubirDocumento,     minLlamadas: 1, minElementos: 1 },

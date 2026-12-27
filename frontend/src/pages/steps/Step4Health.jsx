@@ -432,7 +432,7 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
     stepData, updateStep,
     touchActivity, resumeToken,
     recoveryNonce, recoveredEmail,   // ②24 — quién está operando (identidad del enlace)
-    enqueueSave, neaeSinAceptarRef, revokeStepUpFresh,
+    enqueueSave, neaeSinAceptarRef, revokeStepUpFresh, registrarBorradorDelPaso,
   } = useWizard();
   const applicants = (stepData.persons || []).filter(p => p.person_type_id === 'applicant');
   // `2026-09-16-la-salud-no-se-recupera` — la hidratación degradó en el lote que trae
@@ -657,6 +657,17 @@ export default function Step4Health({ onNext, onBack, locked, onUnlock, savePend
       return { person_id: pid, allergies: undefined, dietary: undefined, medical: undefined };
     });
   };
+
+  // Lo escrito sale también al volver atrás o al irse de la página (`mandarLoTecleado`, WizardPage).
+  // La salud, solo si se ha tocado aquí: una ficha en blanco sin tocar no es una declaración.
+  const borradorRef = useRef(null);
+  borradorRef.current = () => {
+    if (locked) return null;
+    return saludTocada.current.size
+      ? { stepKey: 'health', data: healthAEnviar_(), ademas: persistNeae }
+      : { ademas: persistNeae };
+  };
+  useEffect(() => registrarBorradorDelPaso(() => borradorRef.current()), [registrarBorradorDelPaso]);
 
   const handleBack = () => {
     const aEnviar = healthAEnviar_();

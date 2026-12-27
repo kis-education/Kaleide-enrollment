@@ -1008,13 +1008,15 @@ una escritura**: una escritura re-disparada por un cambio de visibilidad puede d
 servidor ya recibió. Lo que no está en la lista no se reintenta — nunca al revés. ⛔ **Estos oyentes
 no llaman jamás a `touchActivity`**: no comparten una línea con la ventana de inactividad.
 
-**Y lo tecleado sin guardar no muere con la página.** ⛔ **La salida NO es guardar en el navegador, es
+**Y lo tecleado sin guardar no muere con la página, ni al pulsar «Atrás»** (pasos 2 a 5; los pasos 8 a
+10 todavía no publican el suyo). ⛔ **La salida NO es guardar en el navegador, es
 ENVIAR**: lo pendiente **son datos personales**, así que `sessionStorage`/`localStorage` están
 prohibidos (KAL-7). ⛔ **`navigator.sendBeacon` DESCARTADO** y no se repropone: no espera respuesta, y
 el guardado necesita LEERLA — un dato «enviado» que el servidor descartó en silencio es el mismo
 defecto con otra cara. Tres piezas: el paso **publica** cómo preguntarle lo tecleado
-(`registrarBorradorDelPaso`, en un `ref`) · **UN SOLO oyente** `visibilitychange`→`hidden` +
-`pagehide` en `WizardPage` · el guardado sale por **el camino de siempre**
+(`registrarBorradorDelPaso`, en un `ref`; `lib/loTecleado.js` quita lo que estropearía el resto: un año a
+medias, un vínculo sin parentesco) · **UN SOLO sitio lo manda**, `mandarLoTecleado` (`WizardPage`), que
+piden «Atrás» y el oyente único `visibilitychange`→`hidden` + `pagehide` · el guardado sale por **el camino de siempre**
 (`encolarGuardadoDelPaso`), **entrando por la cola, no saltándola** (el orden FIFO importa: el vínculo
 necesita el identificador que estampa el paso de personas).
 
@@ -1496,6 +1498,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-reparto-de-cada-hijo-no-se-pisa.mjs` | ⛔ DINERO: que un reparto de pagos distinto por hijo se enseñe por hijo al volver al paso 8 y no lo pise el del primero; y que un reparto que consta y no se pudo leer se diga, se pueda volver a pedir y no se guarde encima. En pantalla lo mide el recorrido `reparto-por-hijo-no-se-pisa`. Detalle y roturas: cabecera del script |
 | `los-permisos-ya-dados-no-se-retiran.mjs` | ① registro legal: que volver al paso 9 no retire los permisos que un tutor ya dio —los de imagen vuelven cada uno con lo suyo, y lo que consta y no se conoce se dice y no se manda si no se toca—. En pantalla lo mide el recorrido `permisos-ya-dados-no-se-retiran`. Detalle y roturas: cabecera del script |
 | `un-guardado-que-falla-no-se-olvida.mjs` | que todo guardado que no entró se recuerde, se diga y se reenvíe aunque otro entre después —también el apoyo educativo del paso 4— y que la solicitud no se envíe con algo sin guardar. En pantalla lo mide el recorrido `guardado-que-falla-no-se-olvida`. Detalle y roturas: cabecera del script |
+| `volver-atras-no-pierde-lo-escrito.mjs` | que lo escrito en personas, vínculos, salud, apoyo educativo y cuestionario salga también al pulsar «Atrás» o al irse de la página, con la forma que lee el servidor y sin un año a medio teclear. En pantalla lo mide el recorrido `volver-atras-no-pierde-lo-escrito`. Detalle y roturas: cabecera del script |
 | `una-lectura-que-no-llega-no-se-da-por-registrada.mjs` | que confirmar la lectura del paso 10 no la dé por registrada hasta que el servidor la acepta: si no llega se retira, el paso se reabre y el 11 lo dice. En pantalla lo mide el recorrido `la-lectura-que-no-llega-se-dice`. Detalle y roturas: cabecera del script |
 | `el-tramo-final-resuelve-todos-los-hijos.mjs` | **CLI 403**: que el estado 8/9/10 POR HIJO llegue al selector del tramo 8-11 y que la pantalla se alimente del hijo ELEGIDO (no del primer `.find()`): `_pasosEnPorAlumno_` adjunta los pasos por `enrollment_id` y con el mapa vacío deja `por_alumno` byte-idéntico; `_elegirSesionDeFirma_` elige la sesión del hijo seleccionado (sin selección la primera; KAL-4: una selección que no casa degrada a la primera); `resolveGuardianSigningContext_` devuelve el token de ese hijo; `_datosDeFirmaDelExpediente_` manda `guardian_person_id` al KMS; ★ v1019 (E): «este hijo tiene algo que firmar» sale de `firma_abierta` (la etiqueta `SIGNING_OPEN` que responde el KMS) y no de `'AD'`, por `_firmaAbiertaEnPorAlumno_`, la lista blanca del hydrate y `admitidoParaFirmar` de `frontend/src/lib/hermanos.js` (EJECUTADO); ★ v1045: sin el booleano `true` NO se marca —el respaldo al literal se retiró—. Ejecuta `backend/Code.js` REAL; 33 afirmaciones, 9 roturas, 3 guardas de MEDICIÓN CIEGA |
 
