@@ -6,7 +6,7 @@ import LockedBanner from '../../components/LockedBanner';
 import StepSkeleton from '../../components/StepSkeleton';
 import StepNav from '../../components/StepNav';
 import QbSetRenderer from '../../shared/QbSetRenderer';
-import { obligatoriasSinContestar, respuestasDeCadaCual } from '../../shared/QbSetRenderer/piezas';
+import { obligatoriasSinContestar, respuestasDeCadaCual, respuestasQueSePasan } from '../../shared/QbSetRenderer/piezas';
 import * as log from '../../logger';
 
 export default function Step5Questions({ onNext, onBack, locked, onUnlock, savePending }) {
@@ -107,17 +107,23 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
   // Lo que el colegio declaró obligatorio se contesta antes de seguir. Se SEÑALA al pulsar «Continuar»
   // (no al abrir: nadie ha dejado nada sin contestar todavía) y se apaga solo según se contesta.
   const [senalar, setSenalar] = useState(false);
-  const faltan = loading || catalogoFallo ? [] : obligatoriasSinContestar({
+  const cuestionario = {
     sets, responses, persons, groupId: enrollmentGroupId, initiatorEmail: stepData.email?.primary_email, t,
-  });
+  };
+  const faltan = loading || catalogoFallo ? [] : obligatoriasSinContestar(cuestionario);
+  // Tampoco se sigue con una respuesta más larga de lo que admite el colegio: cada una dice cuánto le sobra.
+  const pasadas = loading || catalogoFallo ? [] : respuestasQueSePasan(cuestionario);
   useEffect(() => {
     if (!senalar) return;
-    setValidationError(faltan.length ? t('step5.required_missing', { n: faltan.length }) : '');
-    if (!faltan.length) setSenalar(false);
-  }, [senalar, faltan.length]); // eslint-disable-line
+    setValidationError([
+      faltan.length ? t('step5.required_missing', { n: faltan.length }) : '',
+      pasadas.length ? t('step5.words_over_n', { n: pasadas.length }) : '',
+    ].filter(Boolean).join(' '));
+    if (!faltan.length && !pasadas.length) setSenalar(false);
+  }, [senalar, faltan.length, pasadas.length]); // eslint-disable-line
   const senalarLoQueFalta = () => {
     setSenalar(true);
-    setTimeout(() => document.querySelector('[data-e2e="obligatoria-sin-contestar"]')
+    setTimeout(() => document.querySelector('[data-e2e="obligatoria-sin-contestar"], [data-e2e="pasa-del-tope"]')
       ?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   };
 
@@ -198,7 +204,7 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
     // Bloqueado sin poder abrirlo (solicitud ya enviada) solo se pasa página.
     const puedeContestar = !locked || !!onUnlock;
     guardarLoContestado();   // también cuando faltan: lo contestado hasta aquí no se pierde
-    if (puedeContestar && faltan.length) {
+    if (puedeContestar && (faltan.length || pasadas.length)) {
       if (locked) onUnlock();
       updateStep('questions', responses);
       senalarLoQueFalta();

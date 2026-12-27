@@ -5,7 +5,9 @@ import * as log from '../../logger';
 import { valorDeSiNo, opcionesMarcadas } from '../../lib/respuestaGuardada';
 import {
   repeatOverPersonType, respuestasDeCadaCual, contextoDeCondiciones, piezasDelConjunto_, controlDeLaPregunta,
+  topeDeLaPregunta,
 } from './piezas';
+import { palabrasDelTexto } from '../../lib/palabrasDelTexto';
 
 /**
  * QbSetRenderer — shared question-set renderer (DL-Q05 §5 Capa D qb-render).
@@ -337,6 +339,19 @@ function QuestionField({ falta = false, ...props }) {
   );
 }
 
+/** Cuántas palabras lleva de las que admite el colegio. Avisa mientras se escribe; no corta lo escrito. */
+function CuentaDePalabras({ question, value, t }) {
+  const tope = topeDeLaPregunta(question);
+  if (!tope) return null;
+  const n = palabrasDelTexto(value);
+  const pasa = n > tope;
+  return (
+    <div data-e2e={pasa ? 'pasa-del-tope' : 'cuenta-de-palabras'} className={pasa ? 'field-error' : 'form-text'}>
+      {t(pasa ? 'step5.words_over' : 'step5.words', { n, tope })}
+    </div>
+  );
+}
+
 function CampoDeLaPregunta({ question, value, onChange, readOnly, respondentKey, t = s => s }) {
   // ③51 — el CONTROL sale de lo declarado (`ui_widget`), con caída al código del tipo.
   const control = controlDeLaPregunta(question);
@@ -447,6 +462,7 @@ function CampoDeLaPregunta({ question, value, onChange, readOnly, respondentKey,
           placeholder={question.placeholder_text || ''}
           value={value || ''}
           onChange={e => onChange(e.target.value)} />
+        <CuentaDePalabras question={question} value={value} t={t} />
       </div>
     );
   }
@@ -460,6 +476,7 @@ function CampoDeLaPregunta({ question, value, onChange, readOnly, respondentKey,
         placeholder={question.placeholder_text || ''}
         value={value || ''}
         onChange={e => onChange(e.target.value)} />
+      <CuentaDePalabras question={question} value={value} t={t} />
     </div>
   );
 }

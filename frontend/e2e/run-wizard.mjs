@@ -5605,6 +5605,67 @@ async function caminoUnaObligatoriaSeContesta(page, base) {
 }
 
 /**
+ * UNA RESPUESTA MÁS LARGA DE LO QUE ADMITE EL COLEGIO SE DICE, Y NO SE PIERDE.
+ *
+ * El tope de palabras de una pregunta no llegaba al asistente: se podía escribir lo que fuera y enviarlo.
+ * Se mide en los dos sitios: el paso 7 no envía y dice cuál es, y el paso 5 cuenta, no avanza y guarda
+ * igual lo escrito.
+ */
+async function caminoUnaRespuestaLargaSeDice(page, base) {
+  const c = new Camino('una-respuesta-larga-se-dice')
+  scenario.stage = 'lista_para_enviar'
+  scenario.respuestasMode = 'larga'
+  const pasadas = () => page.$$('[data-e2e="pasa-del-tope"]').then(x => x.length)
+  const guardado = desde => llamadas('saveResponses').slice(desde)
+    .flatMap(l => l.payload.responses || []).filter(r => r.question_id === 'q-e2e-larga').map(r => r.response_text)
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForSelector('[data-e2e="repaso-respuestas-largas"]', { timeout: 15000 }).catch(() => {})
+    const lista = await page.$$eval('[data-e2e="repaso-respuestas-largas"] li', xs => xs.map(x => x.textContent.trim()))
+    c.afirmar('el repaso dice cuál se pasa, cuántas palabras lleva y cuántas caben',
+      lista.length === 1 && /^Cuéntanos algo: 6 \D+ 4 /.test(lista[0]), JSON.stringify(lista))
+
+    await page.check('#consent_gdpr'); await page.check('#consent_legal')
+    await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()
+    await page.waitForTimeout(1200)
+    c.afirmar('con una respuesta pasada de largo no se envía',
+      !llamadas('submitEnrollmentSession').length && await dondeEstoy(page) === 6,
+      `envíos = ${llamadas('submitEnrollmentSession').length}, paso ${await dondeEstoy(page)}`)
+
+    if (!c.afirmar('el repaso ofrece ir a acortarla', !!(await page.$('[data-e2e="ir-a-acortarlas"]')))) return c
+    await page.click('[data-e2e="ir-a-acortarlas"]')
+    await page.waitForSelector('[data-e2e="pasa-del-tope"]', { timeout: 15000 }).catch(() => {})
+    c.afirmar('el cuestionario la señala', await dondeEstoy(page) === 4 && await pasadas() === 1,
+      `paso ${await dondeEstoy(page)}, señaladas ${await pasadas()}`)
+    c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, (await page.$$('input, textarea')).length)
+
+    const caja = page.locator('div:has(> [data-e2e="pasa-del-tope"]) > textarea, div:has(> [data-e2e="cuenta-de-palabras"]) > textarea').first()
+    const seguir = page.locator('button.btn-primary-kis:not([data-e2e])').last()
+    const antes = llamadas('saveResponses').length
+    await caja.fill('una dos tres cuatro cinco')
+    await seguir.click()
+    const t0 = Date.now()
+    while (!guardado(antes).length && Date.now() - t0 < 20000) await page.waitForTimeout(200)
+    c.afirmar('«Continuar» no pasa de paso, y lo escrito se guarda entero',
+      await dondeEstoy(page) === 4 && await pasadas() === 1 && guardado(antes)[0] === 'una dos tres cuatro cinco',
+      `paso ${await dondeEstoy(page)}, señaladas ${await pasadas()}, guardado ${JSON.stringify(guardado(antes))}`)
+
+    await caja.fill('una - dos tres cuatro')
+    await page.waitForTimeout(300)
+    c.afirmar('dentro del tope deja de señalarse, y un guion suelto no cuenta',
+      await pasadas() === 0 && !!(await page.$('[data-e2e="cuenta-de-palabras"]')), `señaladas ${await pasadas()}`)
+    await seguir.click()
+    await page.waitForTimeout(800)
+    c.afirmar('acortada, se sigue', await dondeEstoy(page) === 5, `paso ${await dondeEstoy(page)}`)
+    await esperarSilencioDeRed(15000, 800)
+  } finally {
+    scenario.respuestasMode = 'ok'
+    scenario.stage = 'hasta_preguntas'
+  }
+  return c
+}
+
+/**
  * UN «NO» GUARDADO SIGUE SIENDO «NO», Y UNAS CASILLAS GUARDADAS NO SALEN EN BLANCO.
  *
  * El KMS guarda las respuestas como texto. Al volver, un «No» se pintaba como «Sí» y las casillas
@@ -13866,6 +13927,7 @@ const CAMINOS = [
   // Lo guardado vuelve como texto: un «No» sigue siendo «No», y unas casillas no salen en blanco.
   { nombre: 'un-no-guardado-sigue-siendo-no', fn: caminoUnNoGuardadoSigueSiendoNo, minLlamadas: 1, minElementos: 11 },
   // Una pregunta obligatoria del cuestionario no se puede saltar: ni al continuar ni al enviar.
+  { nombre: 'una-respuesta-larga-se-dice', fn: caminoUnaRespuestaLargaSeDice, minLlamadas: 1, minElementos: 1 },
   { nombre: 'una-obligatoria-se-contesta', fn: caminoUnaObligatoriaSeContesta, minLlamadas: 1, minElementos: 2 },
   // ②24.sexies — cuando el servidor descarta el cuestionario, la familia se entera.
   { nombre: 'respuestas-rechazadas-se-dicen', fn: caminoRespuestasRechazadasSeDicen, minLlamadas: 1, minElementos: 11 },

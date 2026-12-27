@@ -712,9 +712,17 @@ const CONJUNTO_CON_OBLIGATORIAS = {
   ],
 };
 
+/** Una pregunta de texto con tope de palabras. Solo con `respuestasMode: 'larga'`, que la trae pasada de largo. */
+const preguntaConTope_ = preguntaSuelta_('larga', 'TEXT', 'textarea', 'Cuéntanos algo', []);
+const CONJUNTO_CON_TOPE = {
+  ...CONJUNTO_DE_TIPOS, set_id: 'set-e2e-tope', set_code: 'E2E_TOPE', designation: 'Con tope (E2E)',
+  items: [{ ...preguntaConTope_, question: { ...preguntaConTope_.question, max_words: 4 } }],
+};
+
 /** El catálogo que sirve el banco, con los conjuntos especiales SOLO si el escenario los pide. */
 function catalogoConEscenario_(scenario) {
   if (scenario && scenario.respuestasMode === 'obligatoria') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_CON_OBLIGATORIAS] };
+  if (scenario && scenario.respuestasMode === 'larga') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_CON_TOPE] };
   if (scenario && scenario.respuestasMode === 'como_texto') return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_DE_TIPOS] };
   if (!scenario || !scenario.conjuntoVacio) return QUESTIONS;
   return { ...QUESTIONS, sets: [...QUESTIONS.sets, CONJUNTO_SIN_PREGUNTAS, CONJUNTO_QUE_SUS_CONDICIONES_VACIAN] };
@@ -896,6 +904,9 @@ export function buildHydrate(stage, preguntasMode, respuestasMode, viewerN, tuto
       relations,
       responses: [
         { question_id: 'q-e2e-1', respondent_id: FIXTURE.groupId, response_text: RESPUESTA_GUARDADA },
+        ...(respuestasMode !== 'larga' ? [] : [
+          { question_id: 'q-e2e-larga', respondent_id: FIXTURE.groupId, response_text: 'una dos tres cuatro cinco seis' },
+        ]),
         ...(respuestasMode !== 'como_texto' ? [] : [
           { question_id: 'q-e2e-sino', respondent_id: FIXTURE.groupId, response_text: 'false' },
           { question_id: 'q-e2e-casillas', respondent_id: FIXTURE.groupId, response_text: 'manana,tarde, hasta las 17' },

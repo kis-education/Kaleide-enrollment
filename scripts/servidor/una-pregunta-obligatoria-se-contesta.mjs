@@ -32,6 +32,7 @@ async function cargar(texto) {
   writeFileSync(join(raiz, 'package.json'), '{"type":"module"}')
   cpSync(join(SRC, 'shared/QbSetRenderer/conditions.js'), join(raiz, 'shared/QbSetRenderer/conditions.js'))
   cpSync(join(SRC, 'lib/respuestaGuardada.js'), join(raiz, 'lib/respuestaGuardada.js'))
+  cpSync(join(SRC, 'lib/palabrasDelTexto.js'), join(raiz, 'lib/palabrasDelTexto.js'))
   cpSync(join(SRC, 'lib/fechaDeNacimiento.js'), join(raiz, 'lib/fechaDeNacimiento.js'))
   writeFileSync(join(raiz, PIEZAS), texto)
   return import(pathToFileURL(join(raiz, PIEZAS)).href)
@@ -81,7 +82,7 @@ async function comprobar(texto) {
 function comprobarPantallas(p5, p7) {
   const malas = []
   afirmaciones += 2
-  if (!/if \(puedeContestar && faltan\.length\) \{[\s\S]{0,200}?return;/.test(p5)) malas.push('el paso 5 ya no se detiene con obligatorias sin contestar')
+  if (!/if \(puedeContestar && \(faltan\.length[^)]*\)\) \{[\s\S]{0,200}?return;/.test(p5)) malas.push('el paso 5 ya no se detiene con obligatorias sin contestar')
   if (!/if \(obligatoriasQueFaltan\.length\) \{[\s\S]{0,160}?return;/.test(p7)) malas.push('el paso 7 ya no se detiene al enviar')
   return malas
 }
@@ -90,7 +91,7 @@ const fallos = [...await comprobar(fuente), ...comprobarPantallas(paso5, paso7)]
 const propias = afirmaciones
 
 const ROTURAS = [
-  ['se ignora lo obligatorio', "if (!q.is_required || vistas", "if (true || vistas"],
+  ['se ignora lo obligatorio', "if (!q.is_required ||", "if (true ||"],
   ['un «No» deja de ser respuesta', "if (valor === undefined || valor === null) return true;", "if (!valor || valor === 'false') return true;"],
   ['se exige una lista sin opciones', "|| !sePuedeContestar_(q)) return;", ") return;"],
   ['se exige la que no se ve', "if (!meetsConditions(q, null, respuestasEfectivas, groupId, condCtx)) return;", ""],
@@ -102,7 +103,7 @@ for (const [nombre, a, b] of ROTURAS) {
   if (!r.length) fallos.push(`la rotura «${nombre}» no se nota`)
 }
 for (const [nombre, p5, p7] of [
-  ['el paso 5 deja pasar', paso5.replace('puedeContestar && faltan.length', 'false'), paso7],
+  ['el paso 5 deja pasar', paso5.replace('puedeContestar && (faltan.length || pasadas.length)', 'false'), paso7],
   ['el paso 7 envía igual', paso5, paso7.replace('if (obligatoriasQueFaltan.length)', 'if (false)')],
 ]) if (!comprobarPantallas(p5, p7).length) fallos.push(`la rotura «${nombre}» no se nota`)
 

@@ -1,5 +1,6 @@
 import { meetsConditions } from './conditions.js';
 import { opcionesMarcadas } from '../../lib/respuestaGuardada.js';
+import { palabrasDelTexto, topeDePalabras } from '../../lib/palabrasDelTexto.js';
 
 /**
  * QUÉ PREGUNTAS DEL CUESTIONARIO SE LE HACEN A ESTA SOLICITUD, DE QUIÉN ES CADA UNA Y CUÁLES FALTAN.
@@ -274,31 +275,60 @@ function sePuedeContestar_(q) {
   return (q.options || []).length > 0;
 }
 
-/**
- * Las obligatorias A LA VISTA que siguen sin respuesta, en el orden en que se pintan.
- *
- * @returns {Array<{key:string, pregunta:string, nombre:?string}>} `nombre`: de quién es, si es de alguien
- */
-export function obligatoriasSinContestar({ sets = [], responses, persons = [], groupId, initiatorEmail, t }) {
+/** Recorre cada pregunta A LA VISTA, una vez por persona y en el orden en que se pintan. */
+function cadaPreguntaALaVista_({ sets = [], responses, persons = [], groupId, initiatorEmail, t }, mirar) {
   const tr = typeof t === 'function' ? t : (s => s);
   const respuestasEfectivas = respuestasDeCadaCual({ sets, responses, persons, groupId }) || {};
   const condCtx = contextoDeCondiciones(sets, initiatorEmail, groupId);
   const applicants = persons.filter(p => p.person_type_id === 'applicant');
   const guardians  = persons.filter(p => p.person_type_id === 'guardian');
-  const faltan = [];
   const vistas = new Set();
-  const mirar = (q, key, nombre) => {
-    if (!q.is_required || vistas.has(key) || !sePuedeContestar_(q)) return;
+  const una = (q, key, nombre) => {
+    if (vistas.has(key)) return;
     vistas.add(key);
-    const valor = respuestasEfectivas[key];
-    const vacia = controlDeLaPregunta(q) === 'checkboxes' ? !opcionesMarcadas(valor, q.options).length : sinValor_(valor);
-    if (vacia) faltan.push({ key, pregunta: q.question_text || '', nombre });
+    mirar(q, key, nombre, respuestasEfectivas[key]);
   };
   sets.forEach(set => {
     piezasDelConjunto_(set, { applicants, guardians, respuestasEfectivas, groupId, condCtx, tr }).forEach(p => {
-      if (p.tipo === 'general') mirar(p.q, p.key, null);
-      else p.suyas.forEach(q => mirar(q, `${q.question_id}__${p.personKey}`, p.name));
+      if (p.tipo === 'general') una(p.q, p.key, null);
+      else p.suyas.forEach(q => una(q, `${q.question_id}__${p.personKey}`, p.name));
     });
   });
+}
+
+/**
+ * Las obligatorias A LA VISTA que siguen sin respuesta, en el orden en que se pintan.
+ *
+ * @returns {Array<{key:string, pregunta:string, nombre:?string}>} `nombre`: de quién es, si es de alguien
+ */
+export function obligatoriasSinContestar(cuestionario) {
+  const faltan = [];
+  cadaPreguntaALaVista_(cuestionario, (q, key, nombre, valor) => {
+    if (!q.is_required || !sePuedeContestar_(q)) return;
+    const vacia = controlDeLaPregunta(q) === 'checkboxes' ? !opcionesMarcadas(valor, q.options).length : sinValor_(valor);
+    if (vacia) faltan.push({ key, pregunta: q.question_text || '', nombre });
+  });
   return faltan;
+}
+
+/** El tope de palabras de una pregunta que se contesta escribiendo; en las demás no hay tope. */
+export function topeDeLaPregunta(q) {
+  const control = controlDeLaPregunta(q);
+  return control === 'input' || control === 'textarea' ? topeDePalabras(q) : null;
+}
+
+/**
+ * Las respuestas A LA VISTA con más palabras de las que admite su pregunta, en el orden en que se pintan.
+ *
+ * @returns {Array<{key:string, pregunta:string, nombre:?string, n:number, tope:number}>}
+ */
+export function respuestasQueSePasan(cuestionario) {
+  const pasadas = [];
+  cadaPreguntaALaVista_(cuestionario, (q, key, nombre, valor) => {
+    const tope = topeDeLaPregunta(q);
+    if (!tope) return;
+    const n = palabrasDelTexto(valor);
+    if (n > tope) pasadas.push({ key, pregunta: q.question_text || '', nombre, n, tope });
+  });
+  return pasadas;
 }

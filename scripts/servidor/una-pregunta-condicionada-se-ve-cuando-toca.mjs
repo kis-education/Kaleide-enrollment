@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'src');
 const FICHEROS = { cond: 'shared/QbSetRenderer/conditions.js', piezas: 'shared/QbSetRenderer/piezas.js',
-  resp: 'lib/respuestaGuardada.js', edad: 'lib/fechaDeNacimiento.js' };
+  resp: 'lib/respuestaGuardada.js', edad: 'lib/fechaDeNacimiento.js', palabras: 'lib/palabrasDelTexto.js' };
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'condiciones-'));
 
 // ⛔ Los MISMOS casos están en el control de este nombre del otro repositorio: se cambian los dos.

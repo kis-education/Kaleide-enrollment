@@ -8241,6 +8241,7 @@ function fetchQuestions_(p, opciones) {
  *   - q.description                   → question.help_text (placeholder_text vacío — KMS no expone aún)
  *   - q.response_type_code            → question.response_type_id (lowercased; el render hace toLowerCase)
  *   - q.ui_widget                     → question.ui_widget (③51 — el CONTROL declarado, passthrough)
+ *   - q.max_words                     → question.max_words (el tope de palabras, passthrough)
  *   - q.answer_options[i].designation → option.text
  *   - q.answer_options[i].option_value → option.option_value (passthrough)
  *   - q.conditions                    → question.conditions (passthrough — condition_ref_table/_id)
@@ -8307,6 +8308,9 @@ function fetchQuestions_adaptKmsResponse_(kmsData, lang) {
         // ni se valida contra ninguna lista: sería una segunda copia del vocabulario.
         ui_widget:          q.ui_widget || null,
         is_required:        !!q.is_required,
+        // El tope de palabras que declara el colegio en la pregunta (`null` = sin tope). Lo cuenta
+        // el cuestionario mientras se escribe.
+        max_words:          q.max_words || null,
         // P116 cerrado (KMS deploy @283 commit kis-app e9a424a): el engine
         // qb_resolveSetForConsumer aplica runtime filtering qbAudienceRules a
         // nivel de SET server-side, por lo que el filtro AGE ya descarta sets

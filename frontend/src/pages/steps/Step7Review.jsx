@@ -15,7 +15,7 @@ import VerArchivo from '../../components/VerArchivo';
 import { translateRelationLabel, translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 import { fechaLegible } from '../../utils/fechas'; // 0º.vicies.sexies: EL único formateador
 import { formatReadOnlyValue } from '../../shared/QbSetRenderer';
-import { obligatoriasSinContestar } from '../../shared/QbSetRenderer/piezas';
+import { obligatoriasSinContestar, respuestasQueSePasan } from '../../shared/QbSetRenderer/piezas';
 import { CONSENT_TEXTS } from '../../consentTexts';
 import * as log from '../../logger';
 import { tokenDeRecaptcha } from '../../lib/recaptcha';
@@ -616,10 +616,12 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
 
   // Las obligatorias que se saltaron (una solicitud vuelve aquí directamente, sin pasar por el paso 5).
   // Si el cuestionario no llegó no se sabe qué falta, y eso no le cierra el envío a nadie.
-  const obligatoriasQueFaltan = isSubmitted ? [] : obligatoriasSinContestar({
+  const cuestionario = {
     sets: questionSets, responses: Array.isArray(questions) ? {} : questions, persons: persons || [],
     groupId: enrollmentGroupId, initiatorEmail: email?.primary_email, t,
-  });
+  };
+  const obligatoriasQueFaltan = isSubmitted ? [] : obligatoriasSinContestar(cuestionario);
+  const respuestasLargas = isSubmitted ? [] : respuestasQueSePasan(cuestionario);
   const irAlCuestionario = () => {
     const paso = STEP_CATALOG.findIndex(s => s.id === 'questions');
     removeCompletedStep(paso);   // se abre para contestar, no con el candado puesto
@@ -682,6 +684,10 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     const yaVerificado = !!(opciones && opciones.yaVerificado === true);
     if (obligatoriasQueFaltan.length) {
       setErr(t('step5.required_missing', { n: obligatoriasQueFaltan.length }));
+      return;
+    }
+    if (respuestasLargas.length) {
+      setErr(t('step5.words_over_n', { n: respuestasLargas.length }));
       return;
     }
     if (!consentGdpr)  { setErr(t('error.consent_required')); return; }
@@ -1250,6 +1256,24 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
               </ul>
               <button type="button" className="btn-secondary-kis" data-e2e="ir-a-las-obligatorias" onClick={irAlCuestionario}>
                 {t('step7.required_go')}
+              </button>
+            </div>
+          )}
+
+          {respuestasLargas.length > 0 && (
+            <div className="kis-card mt-3" role="alert" data-e2e="repaso-respuestas-largas">
+              <p className="field-error" style={{ fontSize: '0.92rem', marginTop: 0 }}>
+                {t('step7.words_over')}
+              </p>
+              <ul>
+                {respuestasLargas.map(f => (
+                  <li key={f.key}>
+                    {f.nombre ? `${f.pregunta} · ${f.nombre}` : f.pregunta}: {t('step5.words', { n: f.n, tope: f.tope })}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn-secondary-kis" data-e2e="ir-a-acortarlas" onClick={irAlCuestionario}>
+                {t('step7.words_go')}
               </button>
             </div>
           )}
