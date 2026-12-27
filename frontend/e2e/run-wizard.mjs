@@ -5939,7 +5939,7 @@ async function caminoGuardadoApuntadoSeVigila(page, base) {
  *
  * ── El defecto ──────────────────────────────────────────────────────────────────────
  * `codigoDelDescarte` (`frontend/src/lib/rechazos.js`) solo reconocía UNO de los seis
- * descartes que el KMS ya envía (`fichas_de_otro_tutor_rechazadas_n`). Los otros cinco
+ * descartes que el KMS ya envía (`cambios_de_otro_tutor_no_guardados`). Los otros cinco
  * —③51/DL-Q10 (formato no declarado), DL-E49 §2 (quien puede contestar), `0º.vicies.nonies`
  * (NEAE con vaciado no declarado) y las dos formas en que `enr_persistResponses_` descarta
  * el LOTE ENTERO por falta de configuración del tenant (`skipped_no_context`) o de un
