@@ -6,7 +6,7 @@ import LockedBanner from '../../components/LockedBanner';
 import StepNav from '../../components/StepNav';
 import * as log from '../../logger';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
-import { hayTutoresQueNoVeo } from '../../lib/tutoresDeLaSolicitud';
+import { hayTutoresQueNoVeo, tutorQueOpera } from '../../lib/tutoresDeLaSolicitud';
 import { vinculosAGuardar, vinculosAMedias } from '../../lib/loTecleado';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 
@@ -18,12 +18,14 @@ function parseBool(val) {
 }
 
 function buildInitialRelations(persons, existingRelations) {
-  const guardians  = persons.filter(p => p.person_type_id === 'guardian');
+  // Solo el vínculo de quien rellena: el del otro tutor lo declara esa persona desde su enlace (DL-E49 §2)
+  // y el servidor descarta el que se escriba por ella. Pedirlo aquí obligaba a contestar algo que se tiraba.
+  const yo = tutorQueOpera(persons);
   const applicants = persons.filter(p => p.person_type_id === 'applicant');
   const existing   = existingRelations || [];
 
   // Guardian → Applicant relations
-  const ga = guardians.flatMap(g => {
+  const ga = (yo ? [yo] : []).flatMap(g => {
     const gId = g.person_id || g._uid;
     return applicants.map(a => {
       const aId = a.person_id || a._uid;
@@ -131,9 +133,9 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
     onBack();
   };
 
-  // Cada alumno necesita al menos un tutor con custodia o recogida. Solo se puede EXIGIR si aquí se ven
-  // todos los tutores: el vínculo del otro no viaja (DL-E49 §2), así que un segundo tutor sin ninguna de
-  // las dos se quedaba atascado, y la única salida era declarar una custodia que no tiene.
+  // Cada alumno necesita al menos un tutor con custodia o recogida. Solo se puede EXIGIR con un único
+  // tutor: el vínculo del otro ni viaja ni se pide aquí (DL-E49 §2), así que quien no tiene ninguna de las
+  // dos se quedaba atascado, y la única salida era declarar una custodia que no tiene.
   const uncoveredApplicants = applicants.filter(a => {
     const aId = a.person_id || a._uid;
     return !relations.some(r =>
@@ -161,7 +163,7 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
   const missingRelationTypeGa = relations.some(r => r._kind === 'ga' && !r.relation_type_id);
   const missingRelationTypeAa = relations.some(r => r._kind === 'aa' && !r.relation_type_id);
   const missingRelationType = missingRelationTypeGa || missingRelationTypeAa;
-  const puedeSerDelOtroTutor = hayTutoresQueNoVeo(stepData, persons);
+  const puedeSerDelOtroTutor = guardians.length > 1 || hayTutoresQueNoVeo(stepData, persons);
   const faltaCustodia = uncoveredApplicants.length > 0 && !puedeSerDelOtroTutor;
   const validationOk = !faltaCustodia && !missingRelationType;
 
@@ -232,6 +234,12 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
 
       <AvisoListasNoCargadas listas={listas} texto={t('listas.parentescos')} />
+
+      {puedeSerDelOtroTutor && (
+        <p className="mb-3" data-testid="aviso-el-otro-tutor" style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>
+          <i className="bi bi-info-circle me-2" />{t('step3.el_otro_tutor_declara_el_suyo')}
+        </p>
+      )}
 
       {!locked && uncoveredApplicants.length > 0 && (
         <div className={faltaCustodia ? 'field-error mb-3' : 'mb-3'} data-testid="aviso-custodia"

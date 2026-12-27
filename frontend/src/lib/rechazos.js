@@ -100,9 +100,10 @@ export const RECHAZOS_DEFINITIVOS = {
  */
 export function codigoDelDescarte(descartes) {
   if (!descartes || typeof descartes !== 'object') return undefined;
-  // Se descartaron fichas de otro tutor (DL-E49 §2). `> 0` y no «existe la clave»: un cero
-  // significa que no se descartó ninguna, y avisar de eso sería asustar por nada.
-  if (Number(descartes.fichas_de_otro_tutor_rechazadas_n) > 0) return 'FICHAS_DE_OTRO_TUTOR_RECHAZADAS';
+  // Lo que se CAMBIÓ de otro tutor y no se guardó (DL-E49 §2). `fichas_de_otro_tutor_rechazadas` no
+  // vale para avisar: cuenta también la ficha ajena que solo viaja de vuelta, sin nada perdido.
+  // `> 0` y no «existe la clave»: un cero significa que no se descartó nada.
+  if (Number(descartes.cambios_de_otro_tutor_no_guardados) > 0) return 'FICHAS_DE_OTRO_TUTOR_RECHAZADAS';
   // `0º.duodetricies` — los cinco descartes que el KMS ya envía. Todos `> 0`/`=== true`, nunca
   // «existe la clave»: un cero o un `false` es que no se descartó nada, y avisar sería asustar
   // por nada. El orden no importa (son mutuamente excluyentes en la práctica, y aunque no lo

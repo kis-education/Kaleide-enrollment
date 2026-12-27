@@ -11,7 +11,7 @@ import { generateUuid } from '../../utils/uuid';
 import { validatePhone } from '../../utils/phone';
 import { parseBool, preparePersonForUI, preparePersonsForUI, deriveSameAddressFlags, addressIsEmpty_, ADDRESS_FIELDS } from './personShape';
 import { confirmarYQuitar } from '../../lib/quitar';
-import { cuantosTutores } from '../../lib/tutoresDeLaSolicitud';
+import { cuantosTutores, tutorQueOpera } from '../../lib/tutoresDeLaSolicitud';
 import { fechaDeNacimientoImposible, edadCumplida } from '../../lib/fechaDeNacimiento';
 import { personasAMedias } from '../../lib/loTecleado';
 import StepUpReverify from '../../components/StepUpReverify';
@@ -1171,7 +1171,7 @@ const nacimientoImposible_ = (p) =>
  * teléfono sin dónde escribirlos y no se podía pasar del paso 2.
  */
 function marcarTutoresDeclarados_(personas) {
-  const yo = personas.find(p => p.person_type_id === 'guardian');
+  const yo = tutorQueOpera(personas);
   return personas.map(p => (p.person_type_id === 'guardian' && p !== yo ? { ...p, _declaracionAbreviada: true } : p));
 }
 

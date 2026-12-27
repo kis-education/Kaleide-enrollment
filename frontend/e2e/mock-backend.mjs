@@ -1448,7 +1448,7 @@ export function createDispatcher(scenario, record) {
       // de siempre. Cada uno es el objeto TAL CUAL lo manda `enr_persistNeae_`/
       // `enr_persistResponses_` — no una forma inventada para el test.
       const DESCARTES_POR_TIPO = {
-        ficha_de_otro_tutor:      { fichas_de_otro_tutor_rechazadas_n: 1 },
+        ficha_de_otro_tutor:      { fichas_de_otro_tutor_rechazadas: 1, cambios_de_otro_tutor_no_guardados: 1 },
         quien_puede_contestar:    { rechazadas_por_quien_puede_contestar: 1 },
         formato_no_declarado:     { rechazadas_por_formato_no_declarado: 1 },
         neae_vaciado_no_declarado:{ neae_vaciado_no_declarado: 1 },

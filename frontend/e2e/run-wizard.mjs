@@ -2931,11 +2931,11 @@ async function conducirPersonas(c, page) {
 
 /**
  * PASO 3 · Vínculos — la fila que estaba EN DISPUTA desde que se midieron 509 vínculos
- * vivos. Aquí se declara desde la pantalla: tipo de vínculo en los cuatro pares
- * tutor→hijo, y custodia SOLO para el tutor 1 (que es lo que la sonda 3 afirma).
+ * vivos. Aquí se declara desde la pantalla el tipo de vínculo de quien rellena con cada
+ * alumno, y su custodia (que es lo que la sonda 3 afirma). El otro tutor declara lo suyo.
  */
 async function conducirVinculos(c, page) {
-  traza('paso 3 · vínculos — declarando los cuatro pares tutor→alumno')
+  traza('paso 3 · vínculos — declarando los pares de quien rellena con cada alumno')
   await desbloquear(page)
   // El paso carga su catálogo de tipos al entrar: se espera a que el desplegable tenga
   // algo que elegir en vez de dormir un rato fijo.
@@ -2960,19 +2960,13 @@ async function conducirVinculos(c, page) {
     const opciones = await sel.$$eval('option', os => os.map(o => o.value).filter(Boolean))
     if (!opciones.length) continue
     await sel.selectOption(opciones[0])
-    // Custodia: los dos primeros pares son del tutor 1 (el orden de pintado es
-    // tutores × alumnos). Marcarla arrastra "autorizado a recoger" (regla del wizard).
-    // El tutor 2 NO declara custodia —así la sonda 3 puede afirmar el ATRIBUTO del
-    // vínculo y no solo su existencia—, pero sí recogida, porque cada alumno tiene que
-    // quedar cubierto por alguien o el paso no deja avanzar.
+    // El paso solo pide los vínculos de quien rellena: uno por alumno, los dos con su custodia.
     const cust = await t.$('input.form-check-input[id^="custodial_"]')
-    const pick = await t.$('input.form-check-input[id^="pickup_"]')
-    if (pares < 2) { if (cust) await cust.check() }
-    else if (pick) { await pick.check() }
+    if (cust) await cust.check()
     pares++
   }
-  if (pares < 4) {
-    c.fallos.push(`paso 3 · vínculos — la pantalla solo ofrece ${pares} pares tutor→alumno (se esperaban 4: dos tutores × dos alumnos)`)
+  if (pares < 2) {
+    c.fallos.push(`paso 3 · vínculos — la pantalla solo ofrece ${pares} pares tutor→alumno (se esperaban 2: quien rellena × dos alumnos)`)
     return false
   }
   return continuar(c, page, 3, 'paso 3 · vínculos')
@@ -5939,7 +5933,7 @@ async function caminoGuardadoApuntadoSeVigila(page, base) {
  *
  * ── El defecto ──────────────────────────────────────────────────────────────────────
  * `codigoDelDescarte` (`frontend/src/lib/rechazos.js`) solo reconocía UNO de los seis
- * descartes que el KMS ya envía (`fichas_de_otro_tutor_rechazadas_n`). Los otros cinco
+ * descartes que el KMS ya envía (`cambios_de_otro_tutor_no_guardados`). Los otros cinco
  * —③51/DL-Q10 (formato no declarado), DL-E49 §2 (quien puede contestar), `0º.vicies.nonies`
  * (NEAE con vaciado no declarado) y las dos formas en que `enr_persistResponses_` descarta
  * el LOTE ENTERO por falta de configuración del tenant (`skipped_no_context`) o de un
@@ -6800,6 +6794,35 @@ async function caminoFamiliaMonoparentalExplicita(page, base) {
       corregido.length === 1
       && (corregido[0].emails || []).map(e => e.email_address || e.value).join() === 'otro.bueno@ejemplo.invalid',
       `de ese tutor se envió ${JSON.stringify(corregido.map(p => p.emails))}`)
+
+    // ── (5.bis) EL PASO 3 SOLO PIDE LO DE QUIEN RELLENA (v2877) ──────────────────────────
+    // El parentesco y la custodia del otro tutor los declara esa persona, y el servidor tira los que se
+    // escriban por ella: pedirlos aquí obligaba a contestar algo que no se guardaba.
+    if (!await irAVinculos(c, page)) return c
+    await page.waitForFunction(() => {
+      const s = document.querySelector('.kis-card select.form-select-sm')
+      return !!s && s.options.length > 1
+    }, null, { timeout: 8000 }).catch(() => {})
+    const p3 = await page.evaluate(() => ({
+      custodias: document.querySelectorAll('input[id^="custodial_"]').length,
+      nota: !!document.querySelector('[data-testid="aviso-el-otro-tutor"]'),
+    }))
+    const alumnos = enviados.filter(p => p.person_type_id === 'applicant').length
+    c.afirmar('con otro tutor declarado, el paso 3 pide UN vínculo por alumno y dice quién rellena el otro',
+      alumnos > 0 && p3.custodias === alumnos && p3.nota, `${JSON.stringify(p3)} para ${alumnos} alumno(s)`)
+    for (const sel of await page.$$('.kis-card select.form-select-sm')) await sel.selectOption({ index: 1 })
+    for (const x of await page.$$('input[id^="custodial_"], input[id^="pickup_"]')) if (await x.isChecked()) await x.uncheck()
+    await page.waitForTimeout(150)
+    const antesDelTres = llamadas('saveStep').length
+    const botones4 = await page.$$(BTN_SIGUIENTE)
+    if (botones4.length) await botones4[0].click()
+    await page.waitForTimeout(LATENCY + 900)
+    const vinculosMandados = llamadas('saveStep').slice(antesDelTres).map(g => g.payload || {})
+      .filter(g => g.step === 'relations').flatMap(g => g.payload || [])
+    c.afirmar('sin custodia propia también se puede seguir, y no se manda nada del otro tutor',
+      (await dondeEstoy(page)) > 2 && vinculosMandados.length > 0
+      && !!declarado && !JSON.stringify(vinculosMandados).includes(declarado.person_id),
+      `índice ${await dondeEstoy(page)}, mandó ${JSON.stringify(vinculosMandados).slice(0, 300)}`)
 
     // ── (6) Cambiar a «SÍ» con un tutor YA GUARDADO: se le quita DE VERDAD, o no se cambia ──
     // Quitarlo solo de la pantalla dejaría en el servidor a un tutor que contradice lo declarado.

@@ -35,6 +35,15 @@ export function cuantosTutores(stepData, personasVisibles) {
   return ((personasVisibles || []).filter(p => p && p.person_type_id === 'guardian')).length;
 }
 
+/**
+ * El tutor que rellena esta pantalla: el PRIMERO de los que se ven (al volver solo baja el suyo, y a otro
+ * se le añade siempre detrás). De los demás cada uno rellena lo suyo desde su enlace (DL-E49 §2), y el
+ * servidor descarta lo que se escriba por ellos.
+ */
+export function tutorQueOpera(personas) {
+  return (personas || []).find(p => p && p.person_type_id === 'guardian') || null;
+}
+
 /** `true` solo si la solicitud tiene MÁS DE UN tutor. */
 export function hayMasDeUnTutor(stepData, personasVisibles) {
   return cuantosTutores(stepData, personasVisibles) > 1;
