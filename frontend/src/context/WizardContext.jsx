@@ -10,7 +10,7 @@ import { laSaludNoCargo } from '../lib/cargaDegradada';       // `2026-09-16-la-
 import { seReintentaTrasFallo, codigoDelDescarte } from '../lib/rechazos';       // 18.bis.85: el ÚNICO sitio que decide si un rechazo se vuelve a intentar (lo consulta también el aviso) · 18.bis.84: y el que traduce lo que el trabajo apuntado descartó
 import { hermanosConSituacion } from '../lib/hermanos';                           // ★ CLI 403: los hijos admitidos con su estado por hijo
 import { primerSubpasoPendiente } from '../lib/pantallaDeFirma';                  // ★ CLI 403: aterrizar en la primera pantalla con algún hijo pendiente
-import { MARCA_DE_GRUPO, REGISTRADA, claveDeLectura, ponerMarca, paraGuardar, hayConfirmada } from '../lib/lecturaConfirmada'; // qué lectura del paso 10 consta y cuál solo se ha intentado
+import { MARCA_DE_GRUPO, REGISTRADA, claveDeLectura, ponerMarca, paraGuardar, hayConfirmada, retirarLasQueSePerdieron } from '../lib/lecturaConfirmada'; // qué lectura del paso 10 consta y cuál solo se ha intentado
 import { fundirSesionDeFirma } from '../lib/sesionDeFirma';                       // drenaje :08 v1017: el memo del paso 11 recuerda de qué hijo es
 
 // P89 — Normalize AppSheet Y/N boolean strings to native booleans.
@@ -1965,6 +1965,13 @@ export function WizardProvider({ children }) {
     // decirle a la familia que todo esta guardado sin saberlo, que es justo el defecto.
     if (data.guardados_no_consultables !== true && Array.isArray(data.guardados_sin_aterrizar)) {
       setGuardadosSinAterrizar(data.guardados_sin_aterrizar);
+      if (data.guardados_sin_aterrizar.includes('LECTURA')) {
+        setReviewConfirmadosLocalesRaw((prev) => {
+          const next = retirarLasQueSePerdieron(prev, data.por_alumno);
+          if (next !== prev) saveSession({ reviewConfirmadosLocales: paraGuardar(next) });
+          return next;
+        });
+      }
     }
     // URGENT-PASS3 BUG A: el pulse ligero ahora trae `editable` (getAdmissionState_) →
     // refleja AD/reopen sin recargar. Si hay estado real, GOBIERNA editable; si no, no

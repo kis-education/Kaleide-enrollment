@@ -8,8 +8,10 @@
  * comprueba, por líneas, que las pantallas la piden. En pantalla lo mide el recorrido
  * `la-lectura-que-no-llega-se-dice` de `npm run e2e:wizard`.
  *
- * LÍMITE: un trabajo que falla después de aceptarse, con la página ya recargada, no retira la marca; lo
- * que lo dice ahí es el aviso `guardados_sin_aterrizar` del pulso.
+ * Si falla DESPUÉS de aceptarse, con la página ya recargada, lo cuenta el pulso (`guardados_sin_aterrizar`
+ * con `LECTURA`): la marca se retira y el paso 10 se reabre (v2938).
+ *
+ * LÍMITE: el pulso no dice de qué hijo era; se reabren los que él mismo no da por hechos.
  */
 import { readFileSync } from 'node:fs'
 
@@ -23,7 +25,7 @@ const CTX = 'frontend/src/context/WizardContext.jsx'
 const FUENTES = Object.fromEntries([LIB, PASO10, PASO11, PAGINA, CTX].map(r => [r, leer(r)]))
 
 const NOMBRES = ['claveDeLectura', 'ponerMarca', 'paraGuardar', 'hayConfirmada', 'hayEnviando',
-  'lecturasFallidas', 'guardadoDeLectura', 'sinLecturasFallidas']
+  'lecturasFallidas', 'guardadoDeLectura', 'sinLecturasFallidas', 'retirarLasQueSePerdieron']
 
 async function medir(f) {
   const fallos = []; let n = 0
@@ -67,12 +69,23 @@ async function medir(f) {
   ok('sin hijo elegido, la marca es de la solicitud', L.claveDeLectura(null) === '*' && L.claveDeLectura('h1') === 'h1', null)
   ok('una marca antigua sigue constando', L.hayConfirmada({ '*': true }) && L.paraGuardar({ '*': true })['*'] === true, null)
 
+  const pasos = (h1, h2) => [{ enrollment_id: 'h1', pasos: { review_completed: h1 } }, { enrollment_id: 'h2', pasos: { review_completed: h2 } }]
+  const v = { h1: true, h2: true }
+  const perdidas = L.retirarLasQueSePerdieron(v, pasos(true, false))
+  ok('una lectura perdida tras recargar se retira, y la que consta no', perdidas.h1 === true && perdidas.h2 === 'fallida', perdidas)
+  ok('sin saber los pasos de cada hijo, se retiran todas', L.lecturasFallidas(L.retirarLasQueSePerdieron(v, null)).length === 2, null)
+  ok('la que va de camino no se toca', L.retirarLasQueSePerdieron({ h1: 'enviando' }, null).h1 === 'enviando', null)
+  ok('si constan todas, no cambia nada', L.retirarLasQueSePerdieron(v, pasos(true, true)) === v
+    && L.retirarLasQueSePerdieron({ '*': true }, pasos(true, true))['*'] === true, null)
+  ok('la marca de la solicitud entera cae si falta algún hijo', L.retirarLasQueSePerdieron({ '*': true }, pasos(true, false))['*'] === 'fallida', null)
+
   const linea = (que, r, re) => ok(que, re.test(f[r]), r)
   linea('el paso 10 confirma por ese guardado', PASO10, /enqueueSave\(guardadoDeLectura\(\{/)
   linea('el paso 10 dice el documento que no cargó', PASO10, /docsSinCargar\[current\.file_id\] \?/)
   linea('el paso 10 deja volver a pedir el paquete', PASO10, /setLoadErr\(''\); setAttempt\(0\); setReloadKey/)
   linea('en la pestaña solo se guarda lo que consta', CTX, /saveSession\(\{ reviewConfirmadosLocales: paraGuardar\(next\) \}\)/)
   linea('el trabajo que falla después lo retira', CTX, /apuntado\.envio\.fn\.alFallar\(\)/)
+  linea('el pulso que trae una lectura perdida la retira', CTX, /includes\('LECTURA'\)\) \{\s*setReviewConfirmadosLocalesRaw\(\(prev\) => \{\s*const next = retirarLasQueSePerdieron\(/)
   linea('el paso 10 se reabre', PAGINA, /if \(lecturasSinLlegar\) removeCompletedStep\(/)
   linea('los hijos resueltos descuentan las que fallaron', PAGINA, /sinLecturasFallidas\(resueltosEnSesion, reviewConfirmadosLocales\)/)
   linea('el paso 11 lo dice', PASO11, /if \(sinLlegar\.length\) \{/)
@@ -95,6 +108,9 @@ const ROTURAS = [
   ['no reabrir al hijo que falló', LIB, 'if (!fallidas.length) return resueltosLocales;', 'return resueltosLocales;', 'vuelve a estar pendiente'],
   ['volver a la marca directa en el paso 10', PASO10, 'enqueueSave(guardadoDeLectura({', 'enqueueSave(({', 'por ese guardado'],
   ['no reabrir el paso 10', PAGINA, 'if (lecturasSinLlegar) removeCompletedStep(', 'if (false) removeCompletedStep(', 'se reabre'],
+  ['no retirar la que se perdió', LIB, 'reduce((m, k) => ponerMarca(m, k, FALLIDA), marcas)', 'reduce((m) => m, marcas)', 'tras recargar se retira'],
+  ['retirar también la que consta', LIB, '&& !hechas.includes(k)', '', 'y la que consta no'],
+  ['no hacer caso al pulso', CTX, "includes('LECTURA')", "includes('NADA')", 'el pulso que trae'],
   ['callarlo en el paso 11', PASO11, 'if (sinLlegar.length) {', 'if (false) {', 'el paso 11 lo dice'],
 ]
 for (const [que, r, de, a, debe] of ROTURAS) {

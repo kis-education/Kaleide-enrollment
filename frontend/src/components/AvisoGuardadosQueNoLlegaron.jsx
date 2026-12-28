@@ -1,6 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../context/WizardContext';
 
+/** Los pasos 8, 9 y 10: tras confirmar la lectura, el 8 y el 9 ya no se pueden volver a guardar. */
+const DE_FIRMA = ['PAGO', 'CONSENTIMIENTOS', 'LECTURA'];
+
 /**
  * 0º.tricies.octies (B) — QUE UN GUARDADO MUERTO SE VEA.
  *
@@ -39,6 +42,7 @@ export default function AvisoGuardadosQueNoLlegaron() {
         <strong>{t('guardado_no_llego.titulo')}</strong>
         <div data-testid="aviso-guardado-no-llego-pasos">
           {t('guardado_no_llego.cuerpo', { pasos: nombres.join(', ') })}
+          {pasos.some((c) => DE_FIRMA.includes(c)) && ` ${t('guardado_no_llego.si_no_deja')}`}
         </div>
       </div>
     </div>

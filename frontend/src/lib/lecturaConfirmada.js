@@ -35,6 +35,20 @@ export const hayEnviando = (marcas) => Object.values(marcas || {}).includes(ENVI
 export const lecturasFallidas = (marcas) => Object.keys(marcas || {}).filter(k => marcas[k] === FALLIDA);
 
 /**
+ * El servidor dice que una lectura se perdió después de aceptarla (el aviso del pulso, que no dice de
+ * qué hijo): se retiran las que aquí constaban, salvo las que él mismo da por hechas. Sin esto, tras
+ * recargar, el paso 10 seguía cerrado y no había forma de repetirla. Confirmar dos veces no cambia nada.
+ */
+export function retirarLasQueSePerdieron(marcas, porAlumno) {
+  const conPasos = (porAlumno || []).filter(a => a && a.pasos);
+  const hechas = conPasos.filter(a => a.pasos.review_completed === true).map(a => claveDeLectura(a.enrollment_id));
+  // La marca de la solicitud entera solo está hecha si lo están todos.
+  if (conPasos.length && hechas.length === conPasos.length) hechas.push(MARCA_DE_GRUPO);
+  return Object.keys(marcas || {}).filter(k => marcas[k] === REGISTRADA && !hechas.includes(k))
+    .reduce((m, k) => ponerMarca(m, k, FALLIDA), marcas);
+}
+
+/**
  * El guardado de una lectura, llevando su marca. Vale para la cola de guardado y para sus reintentos;
  * `alFallar` es para cuando el servidor la aceptó y después no pudo escribirla.
  *

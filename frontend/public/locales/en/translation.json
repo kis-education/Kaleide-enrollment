@@ -673,8 +673,12 @@
       "RESPUESTAS": "the questionnaire answers",
       "SOLICITUD": "the application details",
       "DOCUMENTOS": "the documents",
-      "ENVIO": "the application submission"
-    }
+      "ENVIO": "the application submission",
+      "PAGO": "who pays and how (step 8)",
+      "CONSENTIMIENTOS": "the consents (step 9)",
+      "LECTURA": "the confirmation that you read the letter and the contract (step 10)"
+    },
+    "si_no_deja": "If that screen does not let you save it, write to admissions."
   },
   "wizard.debe_reenviar": "You have changed data in your part. Send it again so the school receives it.",
   "wizard.aviso_colegio": "The school has updated some details of your application.",

@@ -6080,12 +6080,25 @@ async function caminoGuardadoMuertoSeDice(page, base) {
       /personas|people/i.test(conAviso.texto),
       `el aviso dice «${conAviso.texto}»: sin nombrar el paso, la familia tiene que revisar seis pantallas para encontrar qué falta`)
 
+    // ── (2 bis) los pasos 8 a 10 también, con su nombre y qué hacer si ya no dejan ─────
+    scenario.guardadosSinAterrizar = ['PAGO', 'CONSENTIMIENTOS', 'LECTURA']
+    scenario.liveVersion = 2.5
+    // Un latido con otro en vuelo se salta: se espera a que el anterior acabe del todo.
+    await esperarSilencioDeRed(15000, 1200)
+    await latirLaVentana(page)
+    await esperarSilencioDeRed(15000, 1200)
+    const deFirma = (await page.evaluate(sonda)).texto
+    c.afirmar('(2 bis) los pasos 8, 9 y 10 se nombran, y se dice a quién escribir',
+      !/PAGO|CONSENTIMIENTOS|LECTURA/.test(deFirma) && ['8', '9', '10'].every(n => deFirma.includes(n)) && /admisiones|admissions/i.test(deFirma),
+      `el aviso dice «${deFirma}»`)
+    scenario.guardadosSinAterrizar = ['PERSONAS']
+
     // ── (3) «no se pudo mirar» NO apaga el aviso ───────────────────────────────────
     scenario.guardadosSinAterrizar = []
     scenario.guardadosNoConsultables = true
     scenario.liveVersion = 3
     await latirLaVentana(page)
-    await page.waitForTimeout(LATENCY + 1500)
+    await esperarSilencioDeRed(15000, 1200)
     c.afirmar('(3) un «no se pudo mirar» NO se convierte en «todo está guardado»',
       (await page.evaluate(sonda)).visible,
       'el aviso se apagó porque la consulta falló: volver a afirmar que todo está guardado sin saberlo es EL defecto que esto cierra, ahora por otra puerta')
@@ -6094,7 +6107,7 @@ async function caminoGuardadoMuertoSeDice(page, base) {
     scenario.guardadosNoConsultables = false
     scenario.liveVersion = 4
     await latirLaVentana(page)
-    await page.waitForTimeout(LATENCY + 1500)
+    await esperarSilencioDeRed(15000, 1200)
     c.afirmar('(4) el aviso se apaga SOLO cuando el paso vuelve a guardarse bien',
       !(await page.evaluate(sonda)).visible,
       'el aviso siguió encendido con el guardado ya aterrizado: un aviso que no se apaga nunca se aprende a ignorar')
@@ -13769,8 +13782,27 @@ async function caminoLecturaQueNoLlega(page, base) {
     }
     c.afirmar('(9) si el trabajo falla después, también se dice', await hay(AVISO) && (await guardadas()) === 0,
       `«${(await texto()).slice(0, 160)}» guardadas=${await guardadas()}`)
+
+    // ── E · lo mismo, con la página ya recargada: lo cuenta el pulso ─────────────────
+    scenario.trabajoResultado = null
+    scenario.confirmReviewApuntada = false
+    if (!c.afirmar('ANCLA · otra vez en el paso 10', await llegar('le'), `índice ${await dondeEstoy(page)}`)) return c
+    if (!c.afirmar('ANCLA · la tercera lectura se manda', await confirmar(), 'no salió')) return c
+    await page.waitForTimeout(LATENCY + 900)
+    const constaba = await guardadas()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(LATENCY * 2 + 1600)
+    scenario.guardadosSinAterrizar = ['LECTURA']
+    scenario.liveVersion = 50
+    for (let i = 0; i < 12 && (await guardadas()) !== 0; i++) {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await page.waitForTimeout(1500)
+    }
+    c.afirmar('(10) una lectura perdida que cuenta el pulso, tras recargar, deja de constar',
+      constaba === 1 && (await guardadas()) === 0 && await hay('[data-testid="aviso-guardado-no-llego"]'),
+      `constaba=${constaba} guardadas=${await guardadas()} «${(await texto()).slice(0, 160)}»`)
   } finally {
-    Object.assign(scenario, { paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false,
+    Object.assign(scenario, { guardadosSinAterrizar: null, liveVersion: 1, paqueteContractual: false, documentoFalla: null, confirmReviewFalla: false,
       confirmReviewApuntada: false, lecturaFirmaFalla: false, trabajoResultado: null, pasosPorHijo: null, sesionFirmaActivaHijo: null })
   }
   return c

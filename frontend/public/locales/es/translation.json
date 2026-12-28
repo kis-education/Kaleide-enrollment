@@ -673,8 +673,12 @@
       "RESPUESTAS": "las respuestas del cuestionario",
       "SOLICITUD": "los datos de la solicitud",
       "DOCUMENTOS": "los documentos",
-      "ENVIO": "el envío de la solicitud"
-    }
+      "ENVIO": "el envío de la solicitud",
+      "PAGO": "quién paga y cómo (paso 8)",
+      "CONSENTIMIENTOS": "los consentimientos (paso 9)",
+      "LECTURA": "la confirmación de lectura de la carta y el contrato (paso 10)"
+    },
+    "si_no_deja": "Si esa pantalla no te deja guardarlo, escribe a admisiones."
   },
   "wizard.debe_reenviar": "Has cambiado datos de tu parte. Vuelve a enviarla para que la escuela la reciba.",
   "wizard.aviso_colegio": "El colegio ha actualizado algunos datos de tu solicitud.",
