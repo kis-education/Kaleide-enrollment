@@ -62,7 +62,10 @@ export function seGuardoAlgunaVez(id) {
  * @param {'PERSONA'|'CORREO'|'TELEFONO'|'VINCULO'|'DOCUMENTO'} clase
  * @param {string} id
  * @param {{n?:string, recoveredEmail?:string}} [identidad] quién opera (②24)
- * @returns {Promise<{quitado: boolean, motivo: string, necesitaCodigo?: boolean}>}
+ * `quedanDatos` — la persona se quitó, pero algo suyo (un correo, un dato de salud, un vínculo) sigue
+ * guardado: el servidor ya lo intentó dos veces, así que no se deshace nada, se DICE.
+ *
+ * @returns {Promise<{quitado: boolean, motivo: string, necesitaCodigo?: boolean, quedanDatos?: boolean}>}
  */
 export async function quitarEnElServidor(resumeToken, clase, id, identidad) {
   if (!resumeToken) {
@@ -79,7 +82,9 @@ export async function quitarEnElServidor(resumeToken, clase, id, identidad) {
     if (!v) return { quitado: false, motivo: '' };
 
     // `YA_ESTABA` es un sí: lo que la familia quería quitar no está. No es un error.
-    if (v.estado === 'QUITADO' || v.estado === 'YA_ESTABA') return { quitado: true, motivo: '' };
+    if (v.estado === 'QUITADO' || v.estado === 'YA_ESTABA') {
+      return { quitado: true, motivo: '', quedanDatos: v.quedan_datos === true };
+    }
 
     log.warn('[quitar] el servidor no lo quitó', { clase, estado: v.estado });
     return { quitado: false, motivo: v.motivo || '' };
@@ -140,7 +145,10 @@ export async function confirmarYQuitar(o) {
   if (!seGuardoAlgunaVez(id)) return;       // nunca se guardó ⇒ no hay nada que avisar
 
   const r = await quitarEnElServidor(resumeToken, clase, id, identidad);
-  if (r.quitado) return;
+  if (r.quitado) {
+    if (r.quedanDatos && avisar) avisar(i18n.t('quitar.quedan_datos'));
+    return;
+  }
 
   if (volverAPonerlo) volverAPonerlo();     // NO se finge: si sigue ahí, se vuelve a ver
 

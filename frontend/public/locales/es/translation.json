@@ -361,6 +361,7 @@
   "quitar.confirmar_idioma": "¿Seguro que quieres quitar este idioma?",
   "quitar.confirmar_documento": "¿Seguro que quieres quitar este archivo de la solicitud? Dejará de contar como aportado. No podrás deshacerlo tú.",
   "quitar.no_se_pudo": "No se ha podido quitar. Vuelve a intentarlo y, si sigue igual, escríbenos.",
+  "quitar.quedan_datos": "Esta persona ya no está en tu solicitud, pero algunos de sus datos no se han podido quitar. Escríbenos para que terminemos de quitarlos.",
   "quitar.necesita_codigo": "Para quitarlo tenemos que comprobar que eres tú. Te enviaremos un código a tu correo: verifícalo y vuelve a quitarlo.",
   "avisar_tutor.boton": "Avisar a este tutor",
   "avisar_tutor.enviando": "Enviando aviso…",

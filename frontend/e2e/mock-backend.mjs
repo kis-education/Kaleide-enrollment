@@ -1356,10 +1356,11 @@ export function createDispatcher(scenario, record) {
     reportUnsolicited:   () => ({ ok: true }),
 
     // Cola 18.bis.8 — la familia QUITA algo de su solicitud. `quitarMode` decide qué
-    // contesta el KMS, y los tres tienen que verse DISTINTOS en pantalla:
+    // contesta el KMS, y los cuatro tienen que verse DISTINTOS en pantalla:
     //   · 'ok'         → se quitó de verdad;
     //   · 'no_se_puede'→ es el último tutor / el solicitante / el correo de vuelta;
-    //   · 'enviada'    → la solicitud ya está enviada, no se quita nada.
+    //   · 'enviada'    → la solicitud ya está enviada, no se quita nada;
+    //   · 'a_medias'   → la persona se quitó, pero algún dato suyo sigue guardado (`quedan_datos`).
     // El caso que protege es el segundo y el tercero: si la pantalla los trata como un
     // «sí», la familia cree que quitó a alguien que sigue en su expediente — y ése es
     // exactamente el defecto que este cambio vino a cerrar.
@@ -1378,7 +1379,8 @@ export function createDispatcher(scenario, record) {
             + 'después quita éste.' }] };
       }
       return { ok: true, retirados: 1,
-        resultados: [{ clase: it.clase, id: it.id, estado: 'QUITADO', arrastrado: 2 }] };
+        resultados: [{ clase: it.clase, id: it.id, estado: 'QUITADO', arrastrado: 2,
+          ...(scenario.quitarMode === 'a_medias' ? { quedan_datos: true } : {}) }] };
     },
 
     // DL-E49 §4/§9 — la familia AVISA al tutor que acaba de declarar: le manda SU enlace.

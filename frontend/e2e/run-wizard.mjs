@@ -5174,7 +5174,9 @@ async function caminoPedirCorreccion(page, base) {
  *   (b) si el servidor dice que **NO se puede** (el último tutor, el solicitante), la
  *       persona **VUELVE A VERSE** y se le dice por qué — jamás se finge que se quitó;
  *   (c) con la solicitud **ya enviada**, tampoco se finge: vuelve y se le explica que
- *       puede pedir la corrección.
+ *       puede pedir la corrección;
+ *   (d) si la persona se quitó pero **algún dato suyo sigue guardado**, se le dice — y la
+ *       persona no reaparece.
  *
  * (b) y (c) son el fondo del asunto: una pantalla que trata un «no» como un «sí» deja a
  * la familia creyendo que quitó a alguien que sigue en su expediente.
@@ -5204,6 +5206,12 @@ async function caminoQuitarDeLaSolicitud(page, base) {
     await page.waitForTimeout(120)
     return true
   }
+
+  // El texto esperado sale de los dos idiomas que pinta la pantalla, nunca escrito aquí.
+  const RESTOS = ['es', 'en'].map(l => JSON.parse(
+    readFileSync(new URL(`../public/locales/${l}/translation.json`, import.meta.url), 'utf8'))['quitar.quedan_datos'])
+  if (!c.afirmar('se sabe qué texto hay que buscar', RESTOS.every(x => typeof x === 'string' && x),
+    'MEDICIÓN CIEGA: falta quitar.quedan_datos en algún idioma')) return c
 
   // Se cuentan las llamadas que salen DE VERDAD: es la afirmación central (a).
   let llamadasQuitar = 0
@@ -5325,6 +5333,33 @@ async function caminoQuitarDeLaSolicitud(page, base) {
       `lo enviado fue ${JSON.stringify(lote).slice(0, 120)} — un borrado por omisión vaciaría la solicitud entera con un envío a medias`)
     c.afirmar('la persona deja de verse', (await contarPersonas()) === antes - 1,
       `siguen pintándose ${await contarPersonas()} de ${antes}`)
+    const avisoDeRestos = () => page.evaluate((t) => t.some(x => (document.body.textContent || '').includes(x)), RESTOS)
+    c.afirmar('si se fue todo, no se avisa de nada', !(await avisoDeRestos()),
+      'se dice que quedan datos por quitar cuando el servidor no lo ha dicho')
+
+    // ── (d) se quita la persona, pero algún dato suyo sigue guardado ⇒ SE DICE ─
+    scenario.quitarMode = 'a_medias'
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    for (let i = 0; i < 8 && (await dondeEstoy(page)) > 1; i++) {
+      const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+      if (!atras) break
+      await atras.click()
+      await page.waitForTimeout(250)
+    }
+    await desbloquear(page)
+    await page.waitForTimeout(200)
+    const botones5 = await page.$$('.dynamic-section-header button.remove-btn')
+    if (!c.afirmar('al volver a entrar hay a quién quitar', botones5.length >= 1,
+      '(d) no se pudo ejercitar: no quedó ningún botón de quitar')) return c
+    const antesDeRestos = await contarPersonas()
+    await botones5[botones5.length - 1].click()
+    if (!c.afirmar('el cuadro sale en el intento que deja restos', await responderEnPantalla(true),
+      'no se pudo confirmar: el cuadro del asistente no apareció')) return c
+    await page.waitForTimeout(LATENCY + 900)
+    c.afirmar('si algún dato suyo no se pudo quitar, se le dice', await avisoDeRestos(),
+      'la familia cree que se fue todo y hay datos de esa persona que siguen guardados')
+    c.afirmar('y la persona NO vuelve a aparecer', (await contarPersonas()) === antesDeRestos - 1,
+      `quedaron ${await contarPersonas()} de ${antesDeRestos}: se repuso a alguien que el servidor sí quitó`)
     return c
   } finally {
     limpiar()
