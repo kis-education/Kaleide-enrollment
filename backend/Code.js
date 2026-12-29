@@ -2771,11 +2771,12 @@ function _wzKmsFetchAll_(calls) {
     }
     var bearer = ScriptApp.getOAuthToken();
     var reqs = calls.map(function(c) {
+      var puerta = _puertaDeLaAccion_(c.action);
       return {
-        url:                kmsUrl,
+        url:                puerta ? puerta.url : kmsUrl,
         method:             'post',
         contentType:        'text/plain',
-        headers:            { Authorization: 'Bearer ' + bearer },
+        headers:            { Authorization: puerta ? _bearerDe_(puerta) : 'Bearer ' + bearer },
         payload:            JSON.stringify({
           action:    c.action,
           payload:   Object.assign({ service_token: serviceToken }, c.payload || {}),
@@ -3258,8 +3259,11 @@ function wizardWarmTrigger() {
  * @returns {TextOutput}
  */
 function doGet(e) {
+  const estado = { status: 'ok', ts: new Date().toISOString() };
+  // `?senal=puerta` ⇒ si este despliegue llega a la puerta propia. Sin él, lo de siempre.
+  if (e && e.parameter && e.parameter.senal === 'puerta') Object.assign(estado, _senalDeLaPuerta_());
   const out = ContentService.createTextOutput(
-    JSON.stringify({ status: 'ok', ts: new Date().toISOString() })
+    JSON.stringify(estado)
   ).setMimeType(ContentService.MimeType.JSON);
   return setCorsHeaders_(out);
 }
@@ -10506,6 +10510,153 @@ function _petMarcarSalida_(id, t0, ok) {
 
 // ─── Fin de «¿la ejecución llega a terminar?» ────────────────────────────────────────
 
+// ─── LA PUERTA PROPIA DE ESTE ASISTENTE ──────────────────────────────────────────────
+
+/**
+ * QUÉ ACCIONES SALEN POR LA PUERTA PROPIA. Es una LISTA: dar de alta otra es una línea aquí, cuando su
+ * otro extremo ya la atienda (`kis-app services/data-api/asistente.mjs`, `ACCIONES_DEL_ASISTENTE`).
+ * Todo lo que no está aquí sigue saliendo por donde siempre.
+ */
+var ACCIONES_POR_LA_PUERTA_ = {
+  'enr.expedientesDelCorreo':     true,
+  'enr.recuperacionDelCorreo':    true,
+  'enr.createApplicationSession': true,
+  'enr.renewApplicationSession':  true,
+  'enr.reponerEnlaceAnterior':    true,
+  'sys-public.sendNotification':  true,
+};
+
+/** @private El testigo de esta ejecución: no se vuelve a pedir dentro de la misma petición. */
+var _PUERTA_TESTIGO_ = null;
+/** @private */
+var PUERTA_CLAVE_TESTIGO_ = 'kms_puerta_testigo_v1';
+
+/**
+ * POR DÓNDE SALE UNA ACCIÓN — el ÚNICO sitio que lo decide. Lo piden los DOS transportes
+ * (`kmsProxy_` y `_wzKmsFetchAll_`).
+ *
+ * ⛔ **SIN LAS PROPIEDADES, `null`: se sale por donde siempre, byte a byte.** Encenderla es poner las
+ * dos (`KMS_PUERTA_URL` y `KMS_PUERTA_SA_KEY`), y apagarla, quitarlas.
+ * ⛔ **ENCENDIDA, NO CAE A LA OTRA**: si esta puerta falla, la petición falla con su código y se ve. Un
+ * respaldo silencioso repetiría una escritura por dos caminos y escondería la avería.
+ *
+ * @param {string} action
+ * @returns {?{url:string, clave:string, base:string}} `null` ⇒ la de siempre.
+ * @private
+ */
+function _puertaDeLaAccion_(action) {
+  if (!Object.prototype.hasOwnProperty.call(ACCIONES_POR_LA_PUERTA_, action)) return null;
+  var props = PropertiesService.getScriptProperties();
+  var base  = String(props.getProperty('KMS_PUERTA_URL') || '').trim().replace(/\/+$/, '');
+  var clave = String(props.getProperty('KMS_PUERTA_SA_KEY') || '').trim();
+  if (!base && !clave) return null;
+  if (!base || !clave) {
+    var e = new Error('La puerta propia está a medias: hacen falta KMS_PUERTA_URL y KMS_PUERTA_SA_KEY');
+    e.code = 'PUERTA_A_MEDIAS';
+    throw e;
+  }
+  return { url: base + '/asistente', base: base, clave: clave };
+}
+
+/** El `Authorization` con el que sale una petición: el de esa puerta, o el de siempre. @private */
+function _bearerDe_(puerta) {
+  return 'Bearer ' + (puerta ? _testigoDeLaPuerta_(puerta) : ScriptApp.getOAuthToken());
+}
+
+/**
+ * EL TESTIGO DE IDENTIDAD con el que la puerta deja pasar. Dura una hora y se guarda algo menos.
+ * ⛔ No pide ningún permiso nuevo: se firma aquí y se canjea con `UrlFetchApp`.
+ * ⛔ Ni la llave ni el testigo van JAMÁS a un registro ni a un mensaje de error.
+ * @private
+ */
+function _testigoDeLaPuerta_(puerta) {
+  if (_PUERTA_TESTIGO_) return _PUERTA_TESTIGO_;
+  var cache = CacheService.getScriptCache();
+  var guardado = cache.get(PUERTA_CLAVE_TESTIGO_);
+  if (guardado) { _PUERTA_TESTIGO_ = guardado; return guardado; }
+
+  var fallo = function (mensaje) { var e = new Error(mensaje); e.code = 'PUERTA_SIN_TESTIGO'; return e; };
+  var sa = null;
+  try { sa = JSON.parse(puerta.clave); } catch (e) { /* se dice abajo, sin repetir el contenido */ }
+  if (!sa || !sa.client_email || !sa.private_key) {
+    throw fallo('KMS_PUERTA_SA_KEY no es la llave JSON de una cuenta de servicio');
+  }
+  var ahora = Math.floor(Date.now() / 1000);
+  var b64 = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
+  var sinFirma = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64(JSON.stringify({
+    iss: sa.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: ahora,
+    exp: ahora + 3600,
+    target_audience: puerta.base,
+  }));
+  var jwt = sinFirma + '.' + b64(Utilities.computeRsaSha256Signature(sinFirma, sa.private_key));
+  var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt },
+    muteHttpExceptions: true,
+  });
+  var cuerpo = {};
+  try { cuerpo = JSON.parse(resp.getContentText() || '{}'); } catch (e) { /* cuerpo ilegible: sin testigo */ }
+  if (!cuerpo.id_token) {
+    throw fallo('Google no ha dado el testigo de la puerta: ' + String(cuerpo.error || resp.getResponseCode()));
+  }
+  cache.put(PUERTA_CLAVE_TESTIGO_, cuerpo.id_token, 3300);
+  _PUERTA_TESTIGO_ = cuerpo.id_token;
+  return cuerpo.id_token;
+}
+
+/** Un testigo que la puerta rechaza no se vuelve a presentar: el intento siguiente pide otro. @private */
+function _olvidarTestigoDeLaPuerta_() {
+  _PUERTA_TESTIGO_ = null;
+  CacheService.getScriptCache().remove(PUERTA_CLAVE_TESTIGO_);
+}
+
+/**
+ * ¿EL ASISTENTE **PUBLICADO** LLEGA? — la señal, que contesta `GET <este despliegue>?senal=puerta`.
+ *
+ * Existe porque `clasp run` corre con otro pase que el despliegue y puede salir bien mientras el
+ * despliegue no llega: esto se pregunta a la dirección que usan las familias.
+ * ⛔ **NO ACEPTA NADA Y NO DEVUELVE NINGÚN DATO**: tres campos de una lista cerrada. ⛔ No atiende a
+ * nadie ni escribe nada. ⛔ Se pregunta como mucho una vez por minuto, la llame quien la llame.
+ *
+ * @returns {{puerta:string, llega:boolean, motivo:?string}} `motivo`: `A_MEDIAS` · `SIN_TESTIGO` ·
+ *   `NO_ACEPTA` · `NO_CONTESTA` · `SIN_BASE` · `SIN_MEMORIA` · `FALTAN_DATOS`.
+ * @private
+ */
+function _senalDeLaPuerta_() {
+  var cache = CacheService.getScriptCache();
+  var guardada = cache.get('kms_puerta_senal_v1');
+  if (guardada) { try { return JSON.parse(guardada); } catch (e) { /* se vuelve a preguntar */ } }
+
+  var senal = { puerta: 'ENCENDIDA', llega: false, motivo: 'NO_CONTESTA' };
+  try {
+    var puerta = _puertaDeLaAccion_('sys-public.sendNotification');
+    if (!puerta) {
+      senal = { puerta: 'APAGADA', llega: false, motivo: null };
+    } else {
+      var r = UrlFetchApp.fetch(puerta.base + '/salud', {
+        headers: { Authorization: _bearerDe_(puerta) }, muteHttpExceptions: true,
+      });
+      var codigo = r.getResponseCode();
+      var parte = {};
+      try { parte = JSON.parse(r.getContentText() || '{}'); } catch (e) { /* no es la puerta quien contesta */ }
+      if (codigo === 401 || codigo === 403)              { senal.motivo = 'NO_ACEPTA'; _olvidarTestigoDeLaPuerta_(); }
+      else if (parte.solo_asistente !== true)            senal.motivo = 'NO_CONTESTA';
+      else if (parte.base !== true)                      senal.motivo = 'SIN_BASE';
+      else if (parte.memoria !== true)                   senal.motivo = 'SIN_MEMORIA';
+      else if ((parte.falta || []).length)               senal.motivo = 'FALTAN_DATOS';
+      else                                               { senal.llega = true; senal.motivo = null; }
+    }
+  } catch (err) {
+    senal.motivo = err && err.code === 'PUERTA_A_MEDIAS' ? 'A_MEDIAS'
+                 : err && err.code === 'PUERTA_SIN_TESTIGO' ? 'SIN_TESTIGO' : 'NO_CONTESTA';
+    Logger.log('[puerta] ' + senal.motivo);
+  }
+  cache.put('kms_puerta_senal_v1', JSON.stringify(senal), 60);
+  return senal;
+}
+
 function _dbgStart_(payload) {
   var action = payload && payload.action;
   var sensitive = DBG_ENUM_SENSITIVE_ACTIONS_.indexOf(String(action)) !== -1;
@@ -10534,6 +10685,9 @@ function kmsProxy_(action, payload, opciones) {
     err.code = 'KMS_NOT_CONFIGURED';
     throw err;
   }
+
+  // Por dónde sale ESTA acción (`null` ⇒ por donde siempre). Se decide una vez, fuera del bucle.
+  const puerta = _puertaDeLaAccion_(action);
 
   const cuerpo = Object.assign({ service_token: serviceToken }, payload || {});
   // ★ D213 — el `?n=` de ESTA petición acompaña a todo cuerpo que lleve enlace y no lo
@@ -10618,16 +10772,16 @@ function kmsProxy_(action, payload, opciones) {
       // cuenta deployadora del wizard, pasando ese gate de plataforma. La
       // auth a nivel de aplicación sigue siendo el `service_token` en el
       // payload (DL-Q05 / QB_SERVICE_TOKEN) — el bearer solo abre la puerta.
-      httpResp = UrlFetchApp.fetch(kmsUrl, {
+      httpResp = UrlFetchApp.fetch(puerta ? puerta.url : kmsUrl, {
         method:             'post',
         contentType:        'text/plain',
-        headers:            { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        headers:            { Authorization: _bearerDe_(puerta) },
         payload:            JSON.stringify(envelope),
         followRedirects:    true,
         muteHttpExceptions: true,
       });
     } catch (netErr) {
-      ultimoFallo = { codigo: 'KMS_NETWORK_ERROR', mensaje: 'KMS proxy network error: ' + netErr.message };
+      ultimoFallo = { codigo: (puerta && netErr.code) || 'KMS_NETWORK_ERROR', mensaje: 'KMS proxy network error: ' + netErr.message };
       httpResp = null;
     }
     if (httpResp) {
@@ -10638,6 +10792,7 @@ function kmsProxy_(action, payload, opciones) {
       text   = httpResp.getContentText();
       if (status !== 200) {
         ultimoFallo = { codigo: 'KMS_HTTP_ERROR', mensaje: 'KMS proxy HTTP ' + status + ': ' + redact_(text.slice(0, 200)) };
+        if (puerta && (status === 401 || status === 403)) _olvidarTestigoDeLaPuerta_();
       } else {
         try {
           resp = JSON.parse(text);
