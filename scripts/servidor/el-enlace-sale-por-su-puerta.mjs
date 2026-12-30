@@ -50,7 +50,7 @@ const PERSONA = '66666666-6666-4666-8666-666666666666'
 const TRABAJO = '88888888-8888-4888-8888-888888888888'
 const PROGRAMA = '77777777-7777-4777-8777-777777777777'
 const LAS_DEL_6_AL_11 = ['enr.simularCuotas', 'enr.huellaDeSimulacion', 'enr.getSubscriptionBudget', 'enr.getSavedBillingSplits', 'enr.datosDelEnvio',
-  'enr.comprobarSubidaDeDocumento', 'enr.datosDeFirma', 'enr.resolveSigningToken', 'enr.applyPaymentModality', 'enr.saveBillingInfoQueued',
+  'enr.comprobarSubidaDeDocumento', 'enr.datosDeFirma', 'enr.applyPaymentModality', 'enr.saveBillingInfoQueued',
   'enr.submitGdprConsentsQueued', 'enr.confirmReviewQueued', 'enr.initiateSigningSessionQueued', 'enr.retirarDeLaSolicitud',
   'enr.persistSubmitSideEffects', 'enr.avisarATutorDeLaSolicitud', 'enr.persistSubmitEnrollments', 'enr.abandonApplicationSession',
   'enr.requestCorrection']
@@ -227,7 +227,6 @@ function hastaEnviar (fuente, o) {
   pide('dar los permisos', 'submitGdprConsents', { consents: [{ code: 'X', accepted: true }] })
   pide('confirmar la lectura', 'confirmReview', {})
   pide('empezar la firma', 'initiateSigningSession', {})
-  pide('el enlace de firma', 'resolveSigningToken', { signing_token: FIRMA })
   enviada = null; hasta.cache.clear()
   pide('empezar de nuevo', 'abandonSession', {})
   enviada = null

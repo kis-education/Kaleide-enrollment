@@ -147,7 +147,6 @@ function assertValidFileIdForRead_(v, campo) {
 }
 function requireResumeToken_(p) { __puerta(p); return __GRUPO; }
 function requireResumeTokenMemo_(p) { __puerta(p); return __GRUPO; }
-function requireSigningToken_() { throw new Error('ARNES: este control no entra por signing_token'); }
 function assertGroupEditable_() {}
 function assertStepUpFresh_() {}
 function _identidadDelEnlace_() { return 'tutor@example.invalid'; }

@@ -721,58 +721,6 @@ function manual_testWs4ProxyDryRun() {
 }
 
 /**
- * Test de `requireSigningToken_` (CLI 45) — bearer gate canónico del flujo /sign.
- *
- * Casos (a-b automáticos; c-d requieren SIGNING_TOKEN_REAL):
- *   a) UUID malformado → throw BAD_REQUEST.
- *   b) UUID válido pero NO en sysSigningSessionSigners → throw UNAUTHORIZED.
- *   c) token expirado/revocado → throw UNAUTHORIZED (sesión COMPLETED/CANCELLED).
- *   d) token válido → returns { signing_token, signer_id, session_id,
- *      enrollment_group_id, guardian_person_id }.
- *
- * KAL-4 IDOR: el enrollment_group_id autorizado se deriva del token (server-side
- * via resolveSigningToken_), nunca del payload. Defensa equivalente al
- * resume_token — ambos UUID no enumerables validados server-side.
- */
-function manual_testSigningTokenAuth() {
-  Logger.log('=== manual_testSigningTokenAuth (CLI 45) ===');
-
-  // a) UUID malformado → BAD_REQUEST
-  try {
-    requireSigningToken_({ signing_token: 'not-a-uuid' });
-    Logger.log('  a) ✗ FAIL — should have thrown for malformed UUID');
-  } catch (e) {
-    var okA = (e.code === 'BAD_REQUEST') || /uuid/i.test(e.message);
-    Logger.log('  a) ' + (okA ? '✓ PASS' : '✗ FAIL') + ' — threw: ' + e.message + (e.code ? ' (code=' + e.code + ')' : ''));
-  }
-
-  // b) UUID válido pero inexistente → UNAUTHORIZED
-  try {
-    requireSigningToken_({ signing_token: '00000000-0000-4000-8000-000000000000' });
-    Logger.log('  b) ✗ FAIL — should have thrown for unknown token');
-  } catch (e) {
-    var okB = (e.code === 'UNAUTHORIZED');
-    Logger.log('  b) ' + (okB ? '✓ PASS' : '✗ FAIL') + ' — threw: ' + e.message + (e.code ? ' (code=' + e.code + ')' : ''));
-  }
-
-  // c) + d) token real (rellenar)
-  var SIGNING_TOKEN_REAL = 'REPLACE-WITH-REAL-SIGNING-TOKEN';
-  if (SIGNING_TOKEN_REAL.indexOf('REPLACE-') === 0) {
-    Logger.log('  c/d) (skip) — rellenar SIGNING_TOKEN_REAL para ejercer token válido / revocado.');
-    Logger.log('=== fin manual_testSigningTokenAuth ===');
-    return;
-  }
-  try {
-    var ctx = requireSigningToken_({ signing_token: SIGNING_TOKEN_REAL });
-    Logger.log('  d) ✓ resolved — signer_id=' + ctx.signer_id + ' session_id=' + ctx.session_id +
-               ' group=' + ctx.enrollment_group_id);
-  } catch (e) {
-    Logger.log('  c/d) threw (token revocado/expirado/ inválido): ' + e.message + (e.code ? ' (code=' + e.code + ')' : ''));
-  }
-  Logger.log('=== fin manual_testSigningTokenAuth ===');
-}
-
-/**
  * Documentación operativa (no ejecutable directamente — Diego debe rellenar
  * los placeholders con datos reales). Simula la invocación de los 4 proxies
  * WS4 desde el wizard con un resume_token + signing_token reales.
@@ -861,27 +809,6 @@ function manual_testWs4ProxyFromWizard() {
   });
 
   Logger.log('=== fin manual_testWs4ProxyFromWizard ===');
-}
-
-/**
- * CLI 81 (S5 / KAL-NEW-1): verifica que resolveSigningToken_ ya no devuelve
- * signing_url en su shape de respuesta. El signing_url solo debe materializarse
- * desde initiateSigningSession_ (session.signerUrls).
- */
-function manual_testResolveSigningTokenNoSigningUrl() {
-  const TOKEN = 'REPLACE-WITH-REAL-SIGNING-TOKEN';
-  if (TOKEN.indexOf('REPLACE-') === 0) {
-    Logger.log('manual_testResolveSigningTokenNoSigningUrl: rellenar TOKEN con un signing_token real antes de ejecutar.');
-    return;
-  }
-  Logger.log('=== manual_testResolveSigningTokenNoSigningUrl ===');
-  const res = resolveSigningToken_({ signing_token: TOKEN });
-  Logger.log('  resolved keys: ' + Object.keys(res).join(','));
-  if ('signing_url' in res) {
-    Logger.log('  ✗ FAIL: signing_url leaked from resolveSigningToken_');
-  } else {
-    Logger.log('  ✓ PASS: signing_url not present in resolveSigningToken_ response');
-  }
 }
 
 /**
@@ -1268,41 +1195,6 @@ function manual_testSanitizeErrorPII() {
     Logger.log('  ' + (ok ? '✓ PASS' : '✗ FAIL') + ' [' + c.name + '] → ' + out);
   });
   Logger.log('=== manual_testSanitizeErrorPII: ' + (allPass ? 'PASS' : 'FAIL') + ' ===');
-}
-
-/**
- * Verificación P211 — antes/después del fix de formato del signing_token.
- * Toma el token real (dashless 32-hex emitido por el KMS) y muestra:
- *   - before: assertValidUuid_ (estricto KAL-5) lo RECHAZA.
- *   - after:  assertValidSigningToken_ lo ACEPTA + resolveSigningToken_ → {valid:true}.
- * Pasa el token por parámetro o usa el de prueba conocido.
- */
-function manual_verifyP211Token(token) {
-  var REAL = token || '019c2aa3dc5243ef8633e00dd47644b3';
-  var out = { token: REAL };
-
-  // BEFORE: validación estricta anterior (assertValidUuid_) → rechaza dashless
-  try { assertValidUuid_(REAL, 'signing_token'); out.before_strictUuid = 'ACCEPTED (inesperado)'; }
-  catch (e) { out.before_strictUuid = 'REJECTED → ' + e.message; }
-
-  // AFTER: nueva validación de formato
-  try { assertValidSigningToken_(REAL, 'signing_token'); out.after_looseFormat = 'ACCEPTED'; }
-  catch (e) { out.after_looseFormat = 'REJECTED → ' + e.message; }
-
-  // AFTER: resolución real contra sysSigningSessionSigners
-  var res = resolveSigningToken_({ signing_token: REAL });
-  out.resolve = res;
-
-  // AFTER: el gate completo de los 4 proxies
-  try {
-    var sctx = requireSigningToken_({ signing_token: REAL });
-    out.gate = { ok: true, enrollment_group_id: sctx.enrollment_group_id, signer_id: sctx.signer_id, session_id: sctx.session_id };
-  } catch (e) {
-    out.gate = { ok: false, error: e.message, code: e.code || null };
-  }
-
-  Logger.log('[manual_verifyP211Token] ' + JSON.stringify(out, null, 2));
-  return out;
 }
 
 /**

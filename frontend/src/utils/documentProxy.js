@@ -4,17 +4,17 @@ import { getDocumentBytes } from '../api';
  * CLI 82 / KAL-NEW-5 (Anexo A Opción A): proxy de bytes en el cliente.
  *
  * Pide los bytes de un documento PRIVADO de Drive al backend vía `getDocument`
- * (gateado por resume_token O signing_token + guard IDOR de propiedad) y los
+ * (gateado por resume_token + guard IDOR de propiedad) y los
  * reconstruye en memoria con URL.createObjectURL. El fichero nunca toca un
  * origen público — sustituye los antiguos enlaces públicos de Drive.
  *
  * El caller es responsable de `URL.revokeObjectURL(url)` cuando ya no lo
  * necesita (típicamente al desmontar el componente).
  *
- * @param {{file_id:string, resume_token?:string, signing_token?:string, n?:string, recovered_email?:string}} params
+ * @param {{file_id:string, resume_token?:string, n?:string, recovered_email?:string}} params
  * @returns {Promise<{url:string, mimeType:string, filename:string}>}
  */
-export async function fetchDocumentObjectUrl({ file_id, resume_token, signing_token, n, recovered_email }) {
+export async function fetchDocumentObjectUrl({ file_id, resume_token, n, recovered_email }) {
   // WPERF-1: pasa por la caché de bytes (getDocumentBytes) — si prefetchDocuments ya
   // calentó este file_id, la promesa está resuelta y el object URL se crea al instante.
   // IDENTITY-COMPLETION (#30): `n` (email_id del enlace) + recovered_email viajan para que
@@ -22,7 +22,6 @@ export async function fetchDocumentObjectUrl({ file_id, resume_token, signing_to
   const { base64, mimeType, filename } = await getDocumentBytes({
     file_id,
     resume_token,
-    signing_token,
     n,
     recovered_email,
   });

@@ -95,7 +95,7 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
     // servidor resolvía la sesión primaria ⇒ el segundo hermano revisaba la carta y el contrato
     // del primero. Sale de donde ya está (`selectedEnrollmentId` del contexto), nunca de una
     // segunda fuente de «qué hijo».
-    initiateSigningRead({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId })
+    initiateSigningRead({ resumeToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId })
       .then(res => {
         const ms = Date.now() - _t0;
         const mem = Array.isArray(res.members) ? res.members : [];
@@ -147,16 +147,13 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
       const _t0 = Date.now();
       log.info('[DBG review] getDocument start', { file8: log.sid(m.file_id) });
       // IDENTITY-COMPLETION (#30): getDocument_ acepta resume_token + `n` (resuelve el
-      // signing_token server-side del enlace para el proxy KMS) o signing_token (compat).
+      // signing_token server-side del enlace para el proxy KMS).
       loadDocument({
         file_id: m.file_id,
-        ...(resumeToken
-          ? { resume_token: resumeToken, n: recoveryNonce || undefined, recovered_email: recoveredEmail || undefined,
-              // ★ CLI 468 — el MISMO hijo con el que se pidieron los members, para que los bytes
-              // salgan de su sesión. Por la vía del `signing_token` no hace falta: la sesión ya
-              // es la del token.
-              selected_enrollment_id: selectedEnrollmentId || undefined }
-          : { signing_token: signingToken }),
+        resume_token: resumeToken, n: recoveryNonce || undefined, recovered_email: recoveredEmail || undefined,
+        // ★ CLI 468 — el MISMO hijo con el que se pidieron los members, para que los bytes
+        // salgan de su sesión.
+        selected_enrollment_id: selectedEnrollmentId || undefined,
       })
         .then((entry) => {
           log.info('[DBG review] getDocument OK', { file8: log.sid(m.file_id), ms: Date.now() - _t0, has_url: !!(entry && entry.url), has_sha256: !!(entry && entry.sha256) });
@@ -216,7 +213,7 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
       purpose_code: m.purpose_code || null,
       sha256:       (docCache[m.file_id] && docCache[m.file_id].sha256) || null,
     }));
-    const payload = { ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }), accepted: acceptedPayload };
+    const payload = { ...signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }), accepted: acceptedPayload };
     // Lock EN VIVO (Diego 2026-06-12): desde el momento de confirmar, los pasos
     // 8-10 quedan en solo lectura (el backend además rechazará con SIGNING_LOCKED
     // cuando el hito durable aterrice).
@@ -286,8 +283,8 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
         <p style={{ color: 'var(--muted)', fontSize: '0.9rem' }}>{t('stepup.review_gate_body')}</p>
         <StepUpReverify
           /* IDENTITY-COMPLETION (#30): identidad de SESIÓN. _resolveStepUpGroup_ deriva
-             el grupo del resume_token (preferente) o signing_token (compat). */
-          tokenPayload={signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail })}
+             el grupo del resume_token */
+          tokenPayload={signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail })}
           prompt={t('stepup.review_prompt')}
           onVerified={() => {
             markStepUpFresh();

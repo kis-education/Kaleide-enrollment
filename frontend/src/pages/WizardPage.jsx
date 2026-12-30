@@ -185,12 +185,11 @@ export default function WizardPage() {
   // cada /apply) para no malgastar cuota GAS. KAL-7: el token vive en React state.
   // STEP10-VIEWER: el warm escribe en EL cache del CONTEXTO (loadDocument → object URLs
   // + sha256 keyed por file_id en WizardContext) — un solo cache, no dos paralelos.
-  // Identidad de SESIÓN preferente (resume_token + `n`); signing_token solo compat.
+  // Identidad de SESIÓN preferente (resume_token + `n`).
   const warmDocuments = () => {
     prefetchDocuments(
       {
         resumeToken,
-        signingToken: signingContext?.signing_token || null,
         n: recoveryNonce,
         recoveredEmail,
       },
@@ -205,7 +204,7 @@ export default function WizardPage() {
     if (admissionState?.firma_desbloqueada === true
         && admissionState?.signing_ready
         && admissionState?.signing_status !== 'COMPLETED'
-        && (resumeToken || signingContext?.signing_token)) {
+        && resumeToken) {
       warmDocuments();
     }
   }, [admissionState?.state_code, admissionState?.signing_ready, admissionState?.signing_status, resumeToken, signingContext?.signing_token]); // eslint-disable-line
@@ -1525,7 +1524,7 @@ const handleNext = async (stepKey, data, extra = null) => {
           /* DL-E38 merge + REBUILD-8-11: props para los Steps 8-11 de firma inline.
              onAdvance mueve currentStep SIN saveStep (cada step de firma persiste vía
              su propio endpoint, encolado en la MISMA cola FIFO → misma nube).
-             signingToken/signerCtx alimentan los pasos reconstruidos en steps/Step8..11.
+             signingToken (solo AVISA de que hay que releer: no se manda nunca) y signerCtx alimentan los pasos reconstruidos en steps/Step8..11.
              Ignorados por los Steps 1-7. */
           onAdvance={advanceSigningStep}
           signingToken={signingContext?.signing_token || null}

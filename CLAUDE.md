@@ -87,7 +87,7 @@ se lo pide** (por el canal firmado que ya existe — no se abre un tercero).
 
 ### La PUERTA PROPIA: qué acciones salen por ella, y se enciende con dos propiedades (`CLI 585`-`CLI 587`)
 
-Cuarenta y dos acciones hacia el KMS —la portada, entrar, guardar los pasos 1 a 5, los importes y la forma de pago,
+Cuarenta y una acciones hacia el KMS —la portada, entrar, guardar los pasos 1 a 5, los importes y la forma de pago,
 quitar, avisar a otro tutor, enviar, cerrar, pedir ayuda y el repaso de fondo— pueden salir por un servicio propio,
 `kms-asistente`, en vez de por la dirección de siempre. **Siguen por la de siempre las CUATRO que necesitan Drive**:
 subir un papel, servirlo (`enr.ficheroDelExpediente` · `enr.serveSigningDocument`) e iniciar la firma
@@ -601,9 +601,10 @@ git show origin/main:backend/Code.js | grep -cE "Gmail\.Users|MailApp\.|GmailApp
 **eliminada como ruta** (`App.jsx` → `<Navigate to="/apply" replace />`); los pasos 8-11 viven
 **inline** en `WizardPage`. ⛔ **Nunca reintroducir `/sign` como entrada, ni el split
 `/apply`-vs-`/sign`, ni tratar el `signing_token` como bearer de entrada.** El avance lo gobierna
-**solo el estado y los hitos**. Los dos bearer siguen vivos bajo el capó: `resume_token` (**de un TUTOR**
-desde D213 —ver §"El enlace: SIEMPRE se rota…"—, gate `requireResumeToken_`) y `signing_token` (por firmante, `requireSigningToken_` contra
-`sysSigningSessionSigners`; forma P211: UUID v4 con guiones **o** 32 hex sin guiones).
+**solo el estado y los hitos**. **Hay UN solo pase que el navegador
+manda: `resume_token`** (**de un TUTOR** desde D213 —ver §"El enlace: SIEMPRE se rota…"—, puerta
+`requireResumeToken_`). El `signing_token` de cada firmante lo resuelve el servidor a partir de él y
+⛔ **no se acepta de fuera**: quien llegue sin enlace recibe `_faltaElEnlace_` (lo vigila `comprobar-verja-publica`).
 
 ⛔ **NO EXISTE UN «EMAIL DE GRUPO».** Modelo canónico de Diego: *«No existe email de grupo. Cualquier
 tutor recupera con SU email personal. Los emails son los introducidos al acceder por primera vez — el
@@ -955,6 +956,9 @@ va al KMS si no la hay — también en las ESCRITURAS. **Lo que no se afloja:**
 - **Rotar MUEVE la copia al token nuevo** (`_moverLaCopiaDeLaPuerta_`, antes de olvidar la vieja):
   **hereda el `exp` absoluto** (encadenar rotaciones no compra un segundo) y **refresca `created_at`**
   (el KMS lo reescribe al rotar; conservar el viejo rechazaría por caducado un enlace recién emitido).
+- **Una copia que dice «ya enviada» deja de valer cuando el COLEGIO toca la solicitud**
+  (`_apuntarToqueDelColegio_`, desde el aviso firmado; lo que guarda el propio tutor no cuenta): si la
+  acaban de devolver para corregir, el siguiente guardado pregunta una vez y entra.
 - **El pedido va COMBINADO** (DL-E57): con `n`/`recovered_email` presente, la puerta los lleva en el
   MISMO cuerpo y archiva la identidad en `_TUTOR_MEMO_`. Sin discriminador, byte-idéntico. Los dos
   fallos **no se contagian**: un fallo de identidad va en su campo y nunca tumba la puerta.
@@ -1526,7 +1530,8 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-registro-no-ensena-lo-que-escribe-una-familia.mjs` | que el registro del navegador (panel y consola) no enseñe ningún dato que escriba un tutor ni el código de un solo uso, y siga diciendo qué pasó: sale lo DECLARADO técnico (`frontend/src/logger.js`) y lo demás como forma. Detalle y roturas: cabecera del script |
 | `una-fecha-de-nacimiento-imposible-no-avanza.mjs` | que una fecha de nacimiento imposible (un año a medio teclear, `0020`, o un día que no ha llegado) no pase del paso 2, con el mismo criterio que el KMS (`sys_fechaDeNacimientoImposible_`); un alumno por nacer sí cabe, hasta diez meses. En pantalla la mide el recorrido `nacimiento-imposible` del muro. Detalle y roturas: cabecera del script |
 | `una-lista-que-no-llega-se-dice.mjs` | que los pasos 1 (programas), 2 (género, idiomas), 3, 4 (salud y apoyo educativo) y 6 digan que su lista no se pudo cargar y dejen volver a pedirla a la red, y que una respuesta en la que el KMS nombra listas sin leer (`listas_no_leidas`) se use sin guardarse. En pantalla la mide el recorrido `la-lista-que-no-llega-se-dice`. Detalle y roturas: cabecera del script |
-| `un-archivo-que-no-se-sube-se-dice.mjs` | que un archivo que no se puede subir en el paso 6 (grande, vacío, de otro tipo, varios a la vez, sin decir qué es) lo diga en pantalla, que se pueda volver a elegir el mismo y que cada archivo sea UNA fila. En pantalla lo mide el recorrido `archivo-que-no-se-sube-se-dice`. Detalle y roturas: cabecera del script |
+| `una-solicitud-devuelta-se-deja-corregir.mjs` | ① admisión: que cuando el colegio devuelve una solicitud para corregirla el tutor la pueda corregir ya, sin esperar media hora, y que lo que guarda él no cueste un viaje más. Detalle y roturas: cabecera del script |
+| `un-archivo-que-no-se-sube-se-dice.mjs` | que un archivo que no se puede subir en el paso 6 (grande, vacío, de otro tipo, varios a la vez, sin decir qué es, o porque el servidor lo rechaza) lo diga en pantalla y en llano, que se pueda volver a elegir el mismo y que cada archivo sea UNA fila. En pantalla lo mide el recorrido `archivo-que-no-se-sube-se-dice`. Detalle y roturas: cabecera del script |
 | `la-comprobacion-de-google-que-no-llega-se-dice.mjs` | que sin la comprobación de Google (un bloqueador, la red) el envío del paso 7 no espere para siempre ni la portada diga «te hemos enviado un enlace»: el token sale de UNA pieza (`frontend/src/lib/recaptcha.js`), con tope y reintento; y que el paso 3 solo exija la custodia si ve a todos los tutores (`hayTutoresQueNoVeo`). En pantalla, el recorrido `segundo-tutor-sin-custodia`. Detalle y roturas: cabecera del script |
 | `unas-casillas-con-coma-se-leen-enteras.mjs` | que lo marcado en unas casillas del cuestionario vuelva marcado aunque el valor de una opción lleve una coma, por la misma cuenta que el KMS (`qb_opcionesMarcadas_`). En pantalla lo mide el recorrido `un-no-guardado-sigue-siendo-no`. Detalle y roturas: cabecera del script |
 | `una-pregunta-condicionada-se-ve-cuando-toca.mjs` | que una pregunta con condición le salga a quien la cumple —«O», «NO», años cumplidos, la que cuelga de unas casillas o de una de la solicitud—, con la misma cuenta que el KMS (`qb_core_conditionsMet_`). En pantalla lo mide el recorrido `una-obligatoria-se-contesta`. Detalle y roturas: cabecera del script |

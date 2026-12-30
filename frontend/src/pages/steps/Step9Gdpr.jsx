@@ -27,7 +27,7 @@ import * as log from '../../logger';
  *    mismo}. NUNCA por el otro tutor adulto. El otorgante NO viaja en el payload — el
  *    KMS lo deriva del token (KAL-4).
  */
-export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken, signerCtx, locked, onUnlock }) {
+export default function Step9Gdpr({ onAdvance, onBack, resumeToken, signerCtx, locked, onUnlock }) {
   const { t, i18n } = useTranslation();
   const {
     enqueueSave, stepData, recoveredEmail, recoveryNonce,
@@ -183,7 +183,7 @@ export default function Step9Gdpr({ onAdvance, onBack, signingToken, resumeToken
     // server-side) se convierte en rechazo de la promesa → misma vía de surfacing
     // (nube 'error' + Reintentar). El payload se construye ANTES de encolar
     // (cierra sobre las marcas actuales, re-ejecutable). KAL-4/KAL-7 intactos.
-    const payload = { ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }), consents };
+    const payload = { ...signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }), consents };
     if (!sin.gen && !sin.img) updateSigningForm('gdpr', f => ({ ...(f || {}), completo: true }));
     enqueueSave(() => gasCall('submitGdprConsents', payload)
       .then(res => {

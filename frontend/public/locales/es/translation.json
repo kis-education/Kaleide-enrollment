@@ -408,6 +408,8 @@
   "error.file_one_at_a_time": "Sube los archivos de uno en uno: pulsa «Añadir archivo» para cada uno.",
   "doc.upload_failed.no_content": "El archivo no ha llegado al colegio. Vuelve a subirlo, por favor.",
   "doc.upload_failed.no_answer": "Se ha cortado la conexión y no sabemos si el archivo ha llegado. Vuelve a subirlo, por favor.",
+  "doc.upload_failed.not_now": "Ahora mismo no se puede subir el archivo. Prueba más tarde; también puedes seguir y enviar tu solicitud sin él.",
+  "doc.upload_failed.locked": "Tu solicitud ya está enviada y no admite más archivos. Si el colegio necesita este, escríbeles.",
   "doc.upload_failed.not_confirmed": "No hemos podido confirmar que el archivo se haya guardado. Vuelve a subirlo, por favor.",
   "doc.view_failed": "Ahora mismo no podemos enseñarte este archivo. Vuelve a intentarlo dentro de un momento.",
   "doc.view_opening": "Abriendo…",

@@ -11,7 +11,7 @@ import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { formaDeDocumentosDelPaso_ } from './documentShape';  // 0º.tricies.quindecies: forma canónica de un documento (un solo sitio)
-import { porQueNoSeSube } from '../../lib/archivoQueSeSube';  // por qué un archivo no se puede subir (un solo sitio)
+import { porQueNoSeSube, porQueNoSeSubio } from '../../lib/archivoQueSeSube';  // por qué un archivo no se puede subir (un solo sitio)
 import { comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 · DL-R19: un solo sitio decide si se recomprime
 
 // WIZARD-DOCS (2026-06-13): adjuntador GENÉRICO opcional.
@@ -42,19 +42,6 @@ import { comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 �
 // panel se puede quitar; quitar el último deja CERO paneles (sigue siendo
 // opcional). Las subidas existentes (hidratación) se muestran como paneles ya
 // completados.
-
-// 18.bis.95 — LO QUE SE LE DICE A LA FAMILIA CUANDO LA FICHA DEL DOCUMENTO NO QUEDÓ ESCRITA.
-// Los códigos los emite `_veredictoDeLaSubida_` (`backend/Code.js`), que es también quien
-// decide que son DOS casos distintos y no uno. Esta tabla NO es la lista de
-// `lib/rechazos.js`: aquélla gobierna si la COLA DE GUARDADO reintenta sola, y la subida de
-// documentos no pasa por esa cola (`gasCall` directo, aquí abajo) ⇒ declarar estos códigos
-// allí sería declararlos donde nadie pregunta. Medido el 2026-08-10.
-const TEXTO_DE_SUBIDA_FALLIDA = {
-  DOCUMENTO_NO_REGISTRADO: 'doc.upload_failed.not_registered',
-  DOCUMENTO_SIN_VINCULAR:  'doc.upload_failed.not_linked',
-  DOCUMENTO_SIN_DUENO:     'doc.upload_failed.no_owner',
-  DOCUMENTO_SIN_CONTENIDO: 'doc.upload_failed.no_content',
-};
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -270,17 +257,12 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
       }
       log.error('Step6: uploadDocument failed', { message: e.message, code: e?.code });
       setStatus('error');
-      // 18.bis.95 — cuando el servidor dice que la ficha del documento NO quedó escrita, se
-      // explica en el idioma de la familia y se dice qué hacer, que NO es lo mismo en los dos
-      // casos: si no consta en ninguna parte, volver a subirlo; si consta pero no quedó
-      // enganchado al alumno, reintentar duplicaría, así que se pide avisar al colegio. El
-      // resto de fallos se comporta byte-idéntico (mensaje del servidor tal cual).
+      // Qué se le dice sale de UN sitio (`porQueNoSeSubio`), y nunca es el mensaje del servidor.
       // Sin contenido, la ficha quedó escrita con ESTA marca: repetirla devolvería esa ficha vacía
       // como si fuera el archivo ⇒ marca nueva. Si lo que se perdió es la RESPUESTA (transporte),
       // la marca se conserva: volver a elegir el mismo archivo no lo duplica.
       if (e?.code === 'DOCUMENTO_SIN_CONTENIDO') marcaDeEsteArchivo.current = '';
-      const clave = TEXTO_DE_SUBIDA_FALLIDA[e?.code] || (e?.transporte ? 'doc.upload_failed.no_answer' : '');
-      setErr(clave ? t(clave) : e.message);
+      setErr(t(porQueNoSeSubio(e)));
     } finally {
       if (onUploadEnd) onUploadEnd(marca);
     }

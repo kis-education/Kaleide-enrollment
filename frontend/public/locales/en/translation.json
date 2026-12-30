@@ -402,6 +402,8 @@
   "error.file_one_at_a_time": "Upload files one at a time: press “Add file” for each one.",
   "doc.upload_failed.no_content": "The file did not reach the school. Please upload it again.",
   "doc.upload_failed.no_answer": "The connection was cut and we don't know whether the file arrived. Please upload it again.",
+  "doc.upload_failed.not_now": "The file cannot be uploaded right now. Try again later; you can also go on and send your application without it.",
+  "doc.upload_failed.locked": "Your application has already been sent and no more files can be added. If the school needs this one, please write to them.",
   "doc.upload_failed.not_confirmed": "We couldn't confirm that the file was saved. Please upload it again.",
   "doc.view_failed": "We can't show you this file right now. Please try again in a moment.",
   "doc.view_opening": "Opening…",

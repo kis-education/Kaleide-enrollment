@@ -248,7 +248,7 @@ export function fetchLookups(lang, { deNuevo = false } = {}) {
 // `initiateSigningSession` con create_only:true es una LECTURA del estado de la
 // sesión de firma (miembros, sub-pasos completados). SignReview (mount) + SignSign
 // (mount) + re-mounts concurrentes la disparaban por separado → tormenta de llamadas
-// concurrentes que AppSheet throttlea a 30-60s. Single-flight por signing_token:
+// concurrentes que AppSheet throttlea a 30-60s. Single-flight por enlace:
 // mientras hay una lectura EN VUELO para ese token, los demás llamantes comparten la
 // MISMA promesa. Al settle se limpia → la siguiente lectura (tras un cambio de estado)
 // va fresca (sin cache stale).
@@ -256,39 +256,33 @@ export function fetchLookups(lang, { deNuevo = false } = {}) {
 //   envelope (initiateSigningSession SIN create_only, en SignSign por acción explícita
 //   del usuario) NUNCA pasa por aquí — el STOP-GAP de SignSign se preserva intacto.
 //   IDENTITY-COMPLETION (#30): acepta la identidad de SESIÓN ({ resumeToken, n,
-//   recoveredEmail } preferente; { signingToken } compat). IDENTITY-FROM-LINK: bajo
+//   recoveredEmail }). IDENTITY-FROM-LINK: bajo
 //   resume_token el backend (requireSignerContext_) resuelve el firmante del `n` (email_id
 //   del enlace) → email → guardian, validado contra el grupo del token → la lectura del
-//   estado de firma sobrevive a F5/incógnito sin signing_token en React state. Compat: un
-//   argumento string se trata como signingToken (back-compat de llamadas antiguas).
+//   estado de firma sobrevive a F5/incógnito sin signing_token en React state.
 const _signingReadFlight = {};   // { [identityKey]: promise }
 export function initiateSigningRead(identity) {
-  const id = (typeof identity === 'string')
-    ? { signingToken: identity }
-    : (identity || {});
+  const id = identity || {};
   const resumeToken   = id.resumeToken || null;
-  const signingToken  = id.signingToken || null;
   const n             = id.n || null;
   const recoveredEmail = id.recoveredEmail || null;
   // ★ CLI 468 — EL HIJO ELEGIDO EN EL TRAMO 8-11. Esta lectura trae la LISTA de documentos del
   // paquete (la Carta y el Contrato), y el paquete es de UN hijo: sin mandarlo, el servidor
   // resolvía la sesión primaria y el segundo hermano revisaba los documentos del primero.
   const selectedEnrollmentId = id.selectedEnrollmentId || null;
-  if (!resumeToken && !signingToken) {
-    return Promise.reject(new Error('initiateSigningRead: resume_token or signing_token required'));
+  if (!resumeToken) {
+    return Promise.reject(new Error('initiateSigningRead: resume_token required'));
   }
-  // Single-flight key: el resume_token de sesión (preferente) o el signing_token.
+  // Single-flight key: el resume_token de sesión.
   // ⛔ CLI 468 — Y EL HIJO ELEGIDO VA DENTRO DE LA CLAVE. Sin él, el precalentado (que pide SIN
   // selección) y el paso 10 del segundo hermano compartían promesa: el que llegara segundo se
   // llevaba la respuesta del primero, que es el mismo defecto por otra puerta. Sin selección la
   // clave es byte a byte la de hoy.
-  const key = (resumeToken ? ('r:' + resumeToken) : ('s:' + signingToken))
-    + (resumeToken && selectedEnrollmentId ? ('|s:' + selectedEnrollmentId) : '');
+  const key = 'r:' + resumeToken
+    + (selectedEnrollmentId ? ('|s:' + selectedEnrollmentId) : '');
   if (_signingReadFlight[key]) return _signingReadFlight[key];
-  const tokenPayload = resumeToken
-    ? { resume_token: resumeToken, n: n || undefined, recovered_email: recoveredEmail || undefined,
-        selected_enrollment_id: selectedEnrollmentId || undefined }
-    : { signing_token: signingToken };
+  const tokenPayload = { resume_token: resumeToken, n: n || undefined, recovered_email: recoveredEmail || undefined,
+    selected_enrollment_id: selectedEnrollmentId || undefined };
   const flight = gasCall('initiateSigningSession', { ...tokenPayload, create_only: true })
     .finally(() => { delete _signingReadFlight[key]; });
   _signingReadFlight[key] = flight;
@@ -312,7 +306,7 @@ export function initiateSigningRead(identity) {
 // emite ese campo (DOC-BYTES) y el visor usa SIEMPRE object URLs de PDF.
 const _docBytesCache = {};   // { [file_id]: Promise<{base64,mimeType,filename,sha256?}> }
 
-export function getDocumentBytes({ file_id, resume_token, signing_token, n, recovered_email, selected_enrollment_id }) {
+export function getDocumentBytes({ file_id, resume_token, n, recovered_email, selected_enrollment_id }) {
   if (!file_id) return Promise.reject(new Error('getDocumentBytes: file_id required'));
   // ⚠️ CLI 468 — LA CLAVE SIGUE SIENDO EL `file_id` A SOLAS, y es correcto: los bytes de un
   // fichero son los mismos lo pida quien lo pida (el servidor re-valida la pertenencia en cada
@@ -322,7 +316,7 @@ export function getDocumentBytes({ file_id, resume_token, signing_token, n, reco
   if (_docBytesCache[file_id]) return _docBytesCache[file_id];
   // IDENTITY-COMPLETION (#30): `n` (email_id del enlace) + recovered_email para que
   // getDocument_ resuelva el signing_token server-side bajo resume_token (PDF de firma).
-  const flight = gasCall('getDocument', { file_id, resume_token, signing_token, n, recovered_email,
+  const flight = gasCall('getDocument', { file_id, resume_token, n, recovered_email,
     selected_enrollment_id: selected_enrollment_id || undefined })
     .catch(err => { delete _docBytesCache[file_id]; throw err; });   // NO cachear fallos
   _docBytesCache[file_id] = flight;
@@ -340,15 +334,13 @@ export function purgeDocumentBytesCache() {
  * catálogo STEP-FRAMEWORK). STEP10-VIEWER: escribe en EL cache del contexto — recibe
  * `loadDocument` (WizardContext), que resuelve bytes vía getDocumentBytes (de-dupe) y
  * persiste el object URL + sha256 keyed por file_id en el contexto. Un solo cache.
- * @param {{resumeToken?:string, signingToken?:string, n?:string, recoveredEmail?:string}} identity
+ * @param {{resumeToken:string, n?:string, recoveredEmail?:string}} identity
  * @param {(params:Object)=>Promise<Object>} loadDocument — del WizardContext
  */
 export function prefetchDocuments(identity, loadDocument) {
-  const id = (typeof identity === 'string') ? { signingToken: identity } : (identity || {});
-  if ((!id.resumeToken && !id.signingToken) || typeof loadDocument !== 'function') return;
-  const docIdentity = id.resumeToken
-    ? { resume_token: id.resumeToken, n: id.n || undefined, recovered_email: id.recoveredEmail || undefined }
-    : { signing_token: id.signingToken };
+  const id = identity || {};
+  if (!id.resumeToken || typeof loadDocument !== 'function') return;
+  const docIdentity = { resume_token: id.resumeToken, n: id.n || undefined, recovered_email: id.recoveredEmail || undefined };
   initiateSigningRead(id)
     .then(res => {
       const members = Array.isArray(res && res.members) ? res.members : [];

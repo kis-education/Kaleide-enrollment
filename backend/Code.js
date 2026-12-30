@@ -238,7 +238,7 @@ const T = {
   // ADMISSION_DECISION, TENANT_CONFIG, FIN_PAYMENTS, BANK_ACCOUNTS, SUBSCRIPTION_TYPES
   // borrados CLI 60 (sólo usados por los endpoints huérfanos post CLI 59).
   // ②17 (decimocuarto tramo, 2026-08-16): MILESTONES / MILESTONE_TYPES RETIRADOS del
-  // catálogo. Los añadió P237 para que `resolveSigningToken_` derivase aquí los cuatro
+  // catálogo. Los añadió P237 para derivar aquí los cuatro
   // indicadores de paso (facturación / consentimientos / revisión / firmado); hoy los
   // resuelve el KMS y **ningún sitio de este fichero los nombra ya** (medido: 0 usos).
   // Las dos de firma SÍ se quedan: las usa el diagnóstico de editor del gate de firma.
@@ -318,8 +318,7 @@ function getStaffEmail_() {
 //
 // Use redact_() on any user-controlled or PII-bearing string BEFORE concatenating
 // into Logger.log. Emails become `[EMAIL]`, UUIDs become `[UUID]`. For tokens
-// where a stable prefix is useful for cross-referencing (e.g. resolveSigningToken_
-// debug trace), prefer `token.substring(0,8) + '...'` directly — already in use.
+// where a stable prefix is useful for cross-referencing, prefer `token.substring(0,8) + '...'` directly — already in use.
 
 /**
  * Redacts emails and UUIDs from a string so it is safe to write to Logger.log.
@@ -497,33 +496,6 @@ function assertValidPhoneE164_(v, fieldName) {
     e.code = 'INVALID_PHONE';
     throw e;
   }
-}
-
-/**
- * Validates a SIGNING_TOKEN format. Unlike assertValidUuid_, accepts BOTH:
- *   - canonical UUID v4 with hyphens (36 chars)
- *   - dashless 32-hex (PackedUUID-style) — the format the KMS actually emits per
- *     signer (`_signing_generateSignerToken_`, e.g. 019c2aa3dc5243ef8633e00dd47644b3).
- *
- * P211 fix: the KMS emits signing_tokens dashless, but requireSigningToken_ /
- * resolveSigningToken_ validated with the STRICT assertValidUuid_ (KAL-5) → every
- * real token was rejected ("token no válido o caducado"). Mirrors the KMS-side
- * fix `sys_resolveRecipientEmailLoose_` (relax FORMAT only). Still hex-only, so the
- * appsheetEscape_ layer-2 on the Filter concatenation (KAL-5) remains the security
- * boundary — UNTOUCHED. Throws on anything that is not one of the two hex shapes.
- *
- * @param {*}      v
- * @param {string} [fieldName] for the error message
- */
-function assertValidSigningToken_(v, fieldName) {
-  if (typeof v === 'string') {
-    var s = v.trim();
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) ||
-        /^[0-9a-f]{32}$/i.test(s)) {
-      return;
-    }
-  }
-  throw new Error('Invalid signing_token for ' + (fieldName || 'field') + ': ' + JSON.stringify(v));
 }
 
 // ─── IDOR defense (KAL-4) ─────────────────────────────────────────────────────
@@ -817,6 +789,40 @@ function _claveCopiaPuerta_(token) {
 }
 
 /**
+ * 2026-12-30 — ¿CUÁNDO TOCÓ EL COLEGIO ESTA SOLICITUD POR ÚLTIMA VEZ?
+ *
+ * La copia de la puerta va por ENLACE, y el aviso del colegio trae la SOLICITUD: no puede borrarla.
+ * Así que deja apuntado el instante, y una copia que dice «ya enviada» leída ANTES de él deja de
+ * valer: se pregunta en vivo. Sin esto, a quien el colegio le devuelve la solicitud para que la
+ * corrija se le contesta «no editable» hasta 30 minutos.
+ *
+ * ⛔ Solo puede AÑADIR una pregunta en vivo: ni da un «sí», ni alarga ningún plazo, ni mira una
+ * solicitud sin enviar (ésas no pagan nada).
+ * @private
+ */
+function _claveToqueDelColegio_(groupId) { return 'puertatoque_' + groupId; }
+
+/** Lo que es obra del propio tutor (su guardado en la cola, su tramo de firma) no reabre nada. */
+var MOTIVOS_QUE_NO_REABREN_ = ['SAVE_OK', 'SAVE_FAILED', 'BILLING', 'GDPR', 'REVIEW', 'SIGNING'];
+
+/** @private Apunta el toque. Un motivo desconocido cuenta: lo peor es un viaje de más. */
+function _apuntarToqueDelColegio_(groupId, motivo) {
+  if (MOTIVOS_QUE_NO_REABREN_.indexOf(String(motivo || '')) !== -1) return;
+  try {
+    // Vive lo mismo que la copia más joven a la que puede afectar.
+    CacheService.getScriptCache().put(_claveToqueDelColegio_(groupId), String(Date.now()), COPIA_PUERTA_TTL_S_);
+  } catch (e) { /* best-effort: la copia caduca sola */ }
+}
+
+/** @private ¿Esta copia dice «enviada» y es anterior al último toque del colegio? */
+function _copiaDeEnviadaCaducada_(entrada) {
+  const fila = entrada.fila;
+  if (!fila.submitted_at) return false;
+  const toque = CacheService.getScriptCache().get(_claveToqueDelColegio_(entrada.gid));
+  return !!toque && !(Number(entrada.leida) > Number(toque));   // sin fecha de lectura ⇒ no vale
+}
+
+/**
  * Lee la copia de la puerta. Devuelve la FICHA guardada, o `null` si no hay copia utilizable.
  *
  * ⛔ **La copia solo puede CONSERVAR un «sí» reciente; jamás CREARLO.** Solo se escribe tras
@@ -834,6 +840,7 @@ function _cabeceraDeLaCopia_(token) {
     try { parsed = JSON.parse(hit); } catch (eP) { return null; }
     const fila = parsed && parsed.fila;
     if (!fila || !fila.enrollment_group_id) return null;
+    if (_copiaDeEnviadaCaducada_(parsed)) return null;
     return fila;
   } catch (e) { return null; }
 }
@@ -981,6 +988,7 @@ function requireResumeToken_(payload, opciones) {
   // quien la necesita, y ninguna otra acción puede provocarla metiendo una marca en su
   // cuerpo. Sin `opciones`, cero cambio — ni un campo de más hacia el KMS.
   const subidaPuerta = (opciones && opciones.comprobarSubida) || null;
+  const preguntadoEn = Date.now();   // ANTES de preguntar: un toque durante el viaje también cuenta
   const consulta = _expedienteDelToken_(token, {
     tolerarSesionCerrada: true,
     n: nDiscPuerta || null,
@@ -1064,7 +1072,7 @@ function requireResumeToken_(payload, opciones) {
   try {
     CacheService.getScriptCache().put(
       _claveCopiaPuerta_(token),
-      JSON.stringify({ gid: tokenGroupId, fila: group, exp: Date.now() + (COPIA_PUERTA_TTL_S_ * 1000) }),
+      JSON.stringify({ gid: tokenGroupId, fila: group, leida: preguntadoEn, exp: Date.now() + (COPIA_PUERTA_TTL_S_ * 1000) }),
       COPIA_PUERTA_TTL_S_);
   } catch (eM) { /* best-effort */ }
   return tokenGroupId;
@@ -1192,63 +1200,17 @@ function _dejarElClicSinLlamadas_(token, lang, datosDelTutor) {
 }
 
 /**
- * Canonical bearer-token gate for the SIGNING flow (`/sign` SigningWizardPage).
- * Parallel a `requireResumeToken_` (gate del wizard `/apply`).
- *
- * El wizard tiene DOS bearer secrets canónicos, ambos UUID v4 emitidos
- * server-side (no enumerables):
- *   - `resume_token`  → mutaciones de `/apply` (saveStep_, saveResponses_,
- *                       uploadDocument_, submitEnrollmentSession_). Resuelve el
- *                       enrollment_group_id desde enrEnrollmentGroups.
- *   - `signing_token` → mutaciones de `/sign` (saveBillingInfo_, submitGdprConsents_,
- *                       confirmReview_, initiateSigningSession_). Resuelve
- *                       signer + session + grupo vía `resolveSigningToken_`.
- *
- * KAL-4 IDOR: el signing_token se valida server-side (`resolveSigningToken_`
- * comprueba existencia en sysSigningSessionSigners + estado no terminal +
- * UUID estricto + appsheetEscape_). Defensa equivalente al resume_token —
- * ambos son UUID no enumerables. El `enrollment_group_id` autorizado se deriva
- * del token, NUNCA del payload.
- *
- * @param {Object} payload  debe contener `{ signing_token }`.
- * @returns {{ signing_token, signer_id, session_id, enrollment_group_id, guardian_person_id }}
- * @throws {Error} `BAD_REQUEST` si el signing_token no es UUID válido;
- *                 `UNAUTHORIZED` si no existe / expirado / revocado.
- */
-function requireSigningToken_(payload) {
-  const token = payload && payload.signing_token;
-  assertValidSigningToken_(token, 'signing_token'); // P211: acepta UUID v4 o dashless 32-hex (formato KMS); throw BAD_REQUEST si malformado
-
-  const resolved = resolveSigningToken_({ signing_token: token });
-  if (!resolved || !resolved.valid) {
-    const reason = (resolved && resolved.reason) || 'INVALID';
-    const err = new Error('Unauthorized: signing_token ' + reason);
-    err.code = 'UNAUTHORIZED';
-    throw err;
-  }
-  return {
-    signing_token:       String(token).trim(),
-    signer_id:           resolved.signer_id           || null,
-    session_id:          resolved.session_id          || null,
-    enrollment_group_id: resolved.enrollment_group_id || null,
-    guardian_person_id:  resolved.guardian_person_id  || null,
-  };
-}
-
-/**
  * DL-A.3 — Gate UNIFICADO de identidad de firma (★ CANÓNICA DEFINITIVA, colapso del
  * `signing_token`). El wizard es UN flujo de 11 pasos con UN solo token email-bound:
  * el firmante se resuelve server-side de (resume_token → grupo, KAL-4) + (email tecleado
  * → guardian, a1). El `signing_token` deja de ser un bearer del cliente.
  *
- * Acepta DOS formas (orden de preferencia canónica):
- *   (a) { resume_token, recovered_email } → grupo (KAL-4) + guardian (a1). NO se resuelve
- *       el signing_token localmente: se REENVÍA la identidad al KMS, que lo colapsa
- *       server-side (enr_resolveSignerContext_). DL-E41: el wizard no computa firma.
- *   (b) { signing_token } → back-compat (bearer legacy, aún soportado en la transición).
+ * Acepta UNA forma: `{ resume_token, n?, recovered_email? }` → grupo (KAL-4) + guardian (a1).
+ * El token de firma no se resuelve aquí: se REENVÍA la identidad al KMS, que lo colapsa
+ * server-side (enr_resolveSignerContext_). DL-E41: el wizard no computa firma.
  *
- * Devuelve `{ enrollment_group_id, guardian_person_id?, signing_token?, identity }`.
- * `identity` es el sub-objeto a reenviar al KMS (resume_token+recovered_email | signing_token).
+ * Devuelve `{ enrollment_group_id, guardian_person_id, signing_token: null, identity }`.
+ * `identity` es el sub-objeto a reenviar al KMS (resume_token + recovered_email).
  *
  * @param {Object} payload
  * @returns {{enrollment_group_id:string, guardian_person_id:(string|null),
@@ -1258,19 +1220,18 @@ function requireSigningToken_(payload) {
 function requireSignerContext_(payload) {
   payload = payload || {};
 
-  // (a) Path canónico — colapso del bearer (resume_token + email).
   // IDENTITY-FROM-LINK (2026-06-11): basta el resume_token + el `n` (email_id) del enlace.
   // El recovered_email se deriva SERVER-SIDE del propio enlace (`n` = email_id → email del
   // guardian, validado contra el grupo del token) cuando el cliente no lo aporta
   // (F5/incógnito/pestaña nueva) → la firma resuelve identidad sin depender del cliente.
-  if (payload.resume_token && !payload.signing_token) {
+  if (payload.resume_token) {
     const groupId = requireResumeToken_(payload);   // KAL-4 + TTL 7d + abandoned gate
     // IDENTITY-FROM-LINK: prioridad `n` (email_id del enlace) > recovered_email (compat).
     // ②17 (noveno tramo): la resolución la hace el KMS; aquí solo se decide la precedencia.
     const effEmail = effectiveRecoveredEmail_(payload.resume_token, payload.recovered_email, payload.n);
     if (!effEmail) {
       // Sin `n` del enlace NI recovered_email del cliente → no se puede identificar al
-      // guardian. Caer a (b) si hay signing_token; si no, error explícito.
+      // guardian: error explícito.
       const err = new Error('Unauthorized: no se pudo identificar al firmante (falta `n` del enlace o recovered_email)');
       err.code = 'UNAUTHORIZED';
       throw err;
@@ -1292,14 +1253,7 @@ function requireSignerContext_(payload) {
     };
   }
 
-  // (b) Back-compat — bearer signing_token.
-  const sctx = requireSigningToken_(payload);
-  return {
-    enrollment_group_id: sctx.enrollment_group_id,
-    guardian_person_id:  sctx.guardian_person_id,
-    signing_token:       sctx.signing_token,
-    identity: { signing_token: sctx.signing_token },
-  };
+  throw _faltaElEnlace_();
 }
 
 /**
@@ -1315,12 +1269,12 @@ function requireSignerContext_(payload) {
  * guardian costaba 20-40s por acto SIN añadir seguridad (KAL-4 vive server-side
  * en quien ESCRIBE). El acto real de firma del Step 11 NO usa este helper.
  *
- * @param {Object} payload — { resume_token, n?, recovered_email? } o { signing_token }
+ * @param {Object} payload — { resume_token, n?, recovered_email? }
  * @returns {{enrollment_group_id:string, identity:Object}}
  */
 function requireSignerIdentity_(payload) {
   payload = payload || {};
-  if (payload.resume_token && !payload.signing_token) {
+  if (payload.resume_token) {
     // PERF-KMS2 (2026-06-11): memo ScriptCache de la derivación {groupId, effEmail}
     // (medida: 10-22s por llamada — 2-3 lecturas AppSheet a 4-7s/lectura). Reglas:
     //   - SOLO para los consumidores de este gate: lecturas (getSavedBillingSplits,
@@ -1376,11 +1330,14 @@ function requireSignerIdentity_(payload) {
       },
     };
   }
-  const sctx = requireSigningToken_(payload);
-  return {
-    enrollment_group_id: sctx.enrollment_group_id,
-    identity: { signing_token: sctx.signing_token },
-  };
+  throw _faltaElEnlace_();
+}
+
+/** El único portador que admite un cliente es el enlace (`resume_token`). Sin él no hay sesión. */
+function _faltaElEnlace_() {
+  const err = new Error('Unauthorized: resume_token required');
+  err.code = 'UNAUTHORIZED';
+  return err;
 }
 
 // ─── CLI 26 (2026-06-01) — State-gate for mutation endpoints ─────────────────
@@ -1460,43 +1417,15 @@ function assertGroupEditable_(enrollmentGroupId) {
 // del bearer token server-side, NUNCA del payload.
 
 /**
- * Deriva el contexto autorizado (grupo + firmante si aplica) del bearer token
- * presente en el payload. Si hay signing_token (flujo /sign) → contexto de
- * firma (incluye guardian_person_id); si no → resume_token (flujo /apply).
- * KAL-4: el group SIEMPRE sale del token.
+ * Deriva el expediente del enlace presente en el payload. KAL-4: SIEMPRE sale del token.
  *
- * @param {Object} p - payload con signing_token o resume_token
- * @returns {{ enrollment_group_id, ... }} contexto autorizado.
- *   - /sign: el objeto completo de requireSigningToken_
- *   - /apply: { enrollment_group_id } normalizado desde requireResumeToken_
- *     (que devuelve el group_id como string)
+ * @param {Object} p - payload con resume_token
+ * @returns {{ enrollment_group_id: string }}
  * @private
  */
 function _resolveStepUpGroup_(p) {
-  // ★ ORDEN CORREGIDO 2026-08-06 — antes el `signing_token` GANABA al `resume_token`.
-  //
-  // El step-up prueba UNA cosa: que tienes acceso al buzón del expediente. Para eso le
-  // basta el GRUPO, y el `resume_token` lo da. Preguntar primero por el token de firma le
-  // metía una dependencia dura de una sesión de firma VIVA y no terminal a algo que no
-  // firma nada: si esa sesión no existía, el KMS respondía
-  //   SIGNING_TOKEN_INVALID · "signing identity rejected: SESSION_NOT_FOUND"
-  // y la familia que volvía tras el bloqueo de pantalla se quedaba fuera al pedir el OTP.
-  //
-  // La pista que lo delató (Diego, probándolo): al RECARGAR la página del OTP sí entraba.
-  // La recarga rehace el estado sin arrastrar el token de firma, así que la misma llamada
-  // caía a la rama del `resume_token` y resolvía sin problema. Esa asimetría era el bug.
-  //
-  // KAL-4 INTACTA: los dos tokens se verifican server-side y los dos derivan el grupo
-  // server-side, NUNCA del payload. Solo cambia CUÁL se pregunta primero. El token de
-  // firma sigue siendo la vía cuando de verdad se está en el tramo de firma y no hay
-  // `resume_token` a mano.
-  if (p && p.resume_token) {
-    return { enrollment_group_id: requireResumeToken_(p) };
-  }
-  if (p && p.signing_token) {
-    return requireSigningToken_(p); // { enrollment_group_id, guardian_person_id, ... }
-  }
-  // Sin ninguno de los dos: requireResumeToken_ lanza el UNAUTHORIZED que corresponde.
+  // El step-up prueba UNA cosa: que tienes acceso al buzón del expediente, y para eso basta
+  // el enlace. Sin él, requireResumeToken_ lanza el UNAUTHORIZED que corresponde.
   return { enrollment_group_id: requireResumeToken_(p) };
 }
 
@@ -3363,7 +3292,6 @@ function doPost(e) {
       case 'fetchLookups':         result = fetchLookups_(payload);         break;
       case 'reportUnsolicited':    result = reportUnsolicited_(payload);    break;
       case 'abandonSession':       result = abandonSession_(payload);       break;
-      case 'resolveSigningToken':  result = resolveSigningToken_(payload);  break;
       // P215 opción (b) ELIMINADA (CLI AD-SPLIT): el selector in-app de firmante
       // ('selectSigner' + signing_candidates) queda descartado por razón legal —
       // la identidad se deriva server-side por recovery link per-guardian (Vía 1).
@@ -3551,32 +3479,6 @@ function _checkMagicLinkRateLimitIp_(ip) {
     throw err;
   }
   cache.put(countKey, String(count + 1), 3600); // 1h TTL
-}
-
-/**
- * ②54 (2026-09-06) — cupo para `resolveSigningToken_`, acción pública SIN verja ni cupo hasta
- * hoy (medido contra `origin/main`: gastaba un viaje al KMS por llamada, sin ningún freno).
- *
- * La llave es el TOKEN mismo, resumido (mismo molde que `_warmRateLimitTokenKey_`) — KAL-11:
- * un secreto de portador no se guarda en claro en ninguna caché. Un token ajeno no agota el
- * cupo del legítimo, y viceversa.
- *
- * Cap 30/hora: de sobra para el recorrido normal de firma (varias pantallas, alguna recarga)
- * y bajo para un sondeo automatizado de tokens.
- *
- * @param {string} token - signing_token, ya validado en FORMA (assertValidSigningToken_).
- */
-function _checkSigningTokenRateLimit_(token) {
-  if (!token) return;
-  const cache = CacheService.getScriptCache();
-  const key = 'signrl_' + sha256Hex_(Utilities.newBlob(String(token).trim()).getBytes()).slice(0, 40);
-  const count = parseInt(cache.get(key) || '0', 10);
-  if (count >= 30) {
-    const err = new Error('Too many signing-token resolutions; try again in 1 hour');
-    err.code = 'RATE_LIMITED';
-    throw err;
-  }
-  cache.put(key, String(count + 1), 3600);
 }
 
 /**
@@ -5402,7 +5304,7 @@ function buildAdmissionContext_(groupId, enrollments, guardianPersonId, persons,
     // signing session anchored to the group. `signing_ready` is exactly that
     // coarse, group-level gate (a session exists ⟺ signing_status !== NOT_INITIATED).
     // The per-guardian, legally-binding identity still lives at the signing ACT
-    // (the /sign endpoints, requireSigningToken_, single-use/TTL/binding per P222);
+    // (single-use/TTL/binding per P222, en el KMS);
     // signing_context (when resolved) is just the convenience token the frontend
     // carries into /sign. If it can't be resolved here, the door still opens on AD
     // (signing_ready) and /sign resolves the signer from the email/link — never
@@ -5845,42 +5747,6 @@ function _expedienteDelToken_(resumeToken, opciones) {
 }
 
 /**
- * ②17 (2026-09-12) — sibling de `_expedienteDelToken_` para el ÚLTIMO camino que quedaba
- * leyendo AppSheet directo: `sendVerificationCode_` rama step-up SIN `resume_token` (el
- * camino LEGADO de `signing_token`-solo). Mismo contrato `{ok, fila, rechazo, motivo}`.
- *
- * ⛔ NO se toca `_expedienteDelToken_` (10 llamantes, demasiado cargado para arriesgar) —
- * éste es un sibling deliberadamente mínimo, sin la memoria de ejecución ni los
- * discriminadores de identidad/subida (no hacen falta en este camino, que solo pregunta
- * por la cabecera UNA vez).
- *
- * ⛔ REUTILIZA el TERCER MODO de `enr.expedienteDelToken` (KMS, ②17 2026-09-12), que a su
- * vez reutiliza el recorrido YA AUDITADO de `enr.resolveSigningToken` — PROHIBIDO escribir
- * un segundo lector del `signing_token` en ningún lado.
- *
- * @param {string} signingToken
- * @returns {{ok:boolean, fila:(Object|null), rechazo:(string|null), motivo:(string|null)}}
- */
-function _expedienteDelTokenPorFirma_(signingToken) {
-  var token = signingToken ? String(signingToken).trim() : '';
-  if (!token) return { ok: true, fila: null, rechazo: null, motivo: null };
-  try { assertValidSigningToken_(token, 'signing_token'); }
-  catch (e) { return { ok: true, fila: null, rechazo: null, motivo: null }; }
-
-  try {
-    var r = kmsProxy_('enr.expedienteDelToken', { signing_token: token }) || {};
-    return { ok: true, fila: r.expediente || null, rechazo: null, motivo: null };
-  } catch (e2) {
-    var msg = (e2 && e2.message) || String(e2);
-    var codigo = (e2 && e2.code) || '';
-    var contestado = codigo === 'UNAUTHORIZED' || codigo === 'BAD_REQUEST';
-    Logger.log(redact_('[_expedienteDelTokenPorFirma_] ' + (contestado ? 'token rechazado por el KMS' :
-      'lectura KMS fallida') + ' — ' + msg));
-    return { ok: false, fila: null, rechazo: contestado ? msg : null, motivo: msg };
-  }
-}
-
-/**
  * ②17 (duodécimo tramo) — memoria de EJECUCIÓN de la cabecera que ya validó la puerta.
  *
  * NO es un segundo resolvedor y NO es una memoria de 300 s: vive solo mientras dura ESTA
@@ -6049,7 +5915,7 @@ function _moverLaCopiaDeLaPuerta_(tokenViejo, tokenNuevo, groupId) {
     filaNueva.resume_token = String(tokenNuevo).trim();
     filaNueva.created_at   = new Date().toISOString();
     cache.put(_claveCopiaPuerta_(tokenNuevo),
-      JSON.stringify({ gid: groupId, fila: filaNueva, exp: entrada.exp }), restanteS);
+      JSON.stringify({ gid: groupId, fila: filaNueva, leida: entrada.leida, exp: entrada.exp }), restanteS);
     return true;
   } catch (e) { return false; }   // best-effort: mover no puede tumbar el envío del enlace
 }
@@ -7620,22 +7486,7 @@ function sendVerificationCode_(p) {
       const consultaSU = _expedienteDelToken_(p.resume_token);
       primary_email = (consultaSU.ok && consultaSU.fila && consultaSU.fila.primary_email) || null;
     }
-    if (!primary_email && p && p.signing_token) {
-      // ②17 (2026-09-12) — el ÚLTIMO respaldo directo a AppSheet del asistente se RETIRA.
-      // Leía `enrEnrollmentGroups` con la credencial de la aplicación entera desde un
-      // proceso público y anónimo, y desde que el KMS lee PostgreSQL esa lectura iba a la
-      // base VIEJA — ya no era solo una brecha de credencial, era INCORRECTO.
-      //
-      // El camino LEGADO de `signing_token`-solo (sin `resume_token`, el único que llegaba
-      // hasta aquí) pregunta ahora al KMS por el MISMO `signing_token` que
-      // `_resolveStepUpGroup_` ya usó para resolver `enrollmentGroupId` arriba — tercer
-      // modo de `enr.expedienteDelToken`, que reutiliza el recorrido YA AUDITADO de
-      // `enr.resolveSigningToken` (PROHIBIDO escribir un segundo lector).
-      const consultaFirma = _expedienteDelTokenPorFirma_(p.signing_token);
-      primary_email = (consultaFirma.ok && consultaFirma.fila && consultaFirma.fila.primary_email) || null;
-    }
-    // ⛔ SIN `signing_token` que preguntar (p.ej. un fallo de transporte del KMS con
-    // `resume_token` ya intentado arriba, línea :6625), NO se degrada a AppSheet — esa
+    // ⛔ Si el KMS no contesta, NO se degrada a AppSheet — esa
     // lectura apuntaría a la base VIEJA. El expediente se rechaza abajo con el mismo
     // mensaje de siempre: es más honesto que servir un dato que puede ser falso.
     if (!primary_email) {
@@ -9286,16 +9137,13 @@ function uploadDocument_(p) {
 /**
  * CLI 82 / KAL-NEW-5 / Anexo A Opción A: proxy de bytes de un documento.
  *
- * El frontend llama getDocument({resume_token|signing_token, file_id}) y recibe
+ * El frontend llama getDocument({resume_token, file_id}) y recibe
  * los bytes base64. El backend (manifest executeAs: USER_DEPLOYING → corre con
  * la identidad y el scope `drive` completo del dueño) lee el fichero PRIVADO de
  * Drive y lo entrega él mismo. Los ficheros ya NO son públicos (el sharing
  * público se eliminó en uploadDocument_ y generateConsentPdf_).
  *
- * Acepta los DOS gates canónicos del wizard (ver CLAUDE.md §"Dos bearer tokens
- * canónicos del wizard"):
- *   - resume_token  → flujo /apply (familia pre-firma). Grupo vía requireResumeToken_.
- *   - signing_token → flujo /sign (guardian firmante post-AD). Grupo vía requireSigningToken_.
+ * La puerta es una: el enlace (`resume_token`). El token de firma no lo manda ningún cliente.
  *
  * ⚠️ Guard IDOR de LECTURA obligatorio: como el backend corre como dueño puede
  * leer CUALQUIER fichero del dueño. Verificamos que el recFiles del file_id
@@ -9310,18 +9158,14 @@ function uploadDocument_(p) {
  * (mismo sha256) es el que recibe Click & Sign — el hash permite verificar la
  * identidad documento-mostrado == documento-firmado.
  *
- * @param {{ resume_token?: string, signing_token?: string, file_id: string }} p
+ * @param {{ resume_token: string, file_id: string }} p
  * @returns {{ filename: string, mimeType: string, mime_type: string, base64: string, sha256: string|null, size_bytes: number|null }}
  */
 function getDocument_(p) {
-  // ── Gate dual: resume_token (/apply) O signing_token (/sign) ────────────────
+  // ── La puerta: el enlace ────────────────────────────────────────────────────
   // El enrollment_group_id autorizado se deriva SIEMPRE del token server-side,
   // NUNCA del payload (KAL-4 IDOR).
   let groupId;
-  let usedSigningToken = false;
-  let kmsSigningToken = null;   // IDENTITY-COMPLETION (#30): signing_token a usar para el
-                                // proxy KMS de PDFs de firma — del payload (compat) o
-                                // resuelto SERVER-SIDE del grupo+guardian (resume_token).
   let resolveKmsSigningToken = function () { return null; }; // lazy (resume_token path)
   if (p && p.resume_token) {
     // PERF V2 (2026-06-12, puerta <5s de SPEC-WIZ-WARMUP-V2): el gate KAL-4 pagaba
@@ -9382,13 +9226,8 @@ function getDocument_(p) {
         return tok;
       } catch (eSign) { return null; }
     };
-  } else if (p && p.signing_token) {
-    const sctx = requireSigningToken_(p);
-    groupId = sctx.enrollment_group_id;
-    usedSigningToken = true;
-    kmsSigningToken = sctx.signing_token;
   } else {
-    const err = new Error('resume_token or signing_token required');
+    const err = new Error('resume_token required');
     err.code = 'BAD_REQUEST';
     throw err;
   }
@@ -9399,7 +9238,7 @@ function getDocument_(p) {
   }
 
   // DL-E39 step-up gate: servir el documento en CLARO (bytes) revela PII.
-  // groupId ya viene del token (resume_token o signing_token), nunca del payload.
+  // groupId ya viene del enlace, nunca del payload.
   // ②24: la marca tiene que ser del buzón que opera.
   assertStepUpFresh_(groupId, _identidadDelEnlace_(p, groupId), _huellaDePagina_(p), _discriminadorDeMarca_(p));
   // ★ SEC-STEPUP (finding #55): NO re-extender la ventana por uso (P-STEPUP-SLIDING retirado — convertía 10 min en infinitos → bypass del PII-gate en recarga).
@@ -9442,26 +9281,12 @@ function getDocument_(p) {
   }
 
   // P-DOCS: los PDF del paquete de firma (Carta/Contrato) los genera el KMS y viven en SU
-  // Drive. En el flujo /sign (signing_token) proxyamos la lectura de bytes al KMS (dueño de
-  // los ficheros), que re-valida el signing_token + IDOR server-side (KAL-4).
+  // Drive. Se le piden a él más abajo, con el token de firma que se resuelve AQUÍ, en el
+  // servidor; el KMS lo re-valida junto con la pertenencia (KAL-4).
   // ★ CLI 470 — y los documentos que sube la familia en /apply (resume_token) **también los
   // sirve el KMS** desde hoy: este proceso se quedó SIN permiso de Drive, así que ya no hay
   // «lectura local» que valga. Lo único que distingue las dos ramas es por qué puerta entra
   // cada una, no quién tiene los bytes.
-  // Flujo signing_token (compat): proxy directo al KMS con el token del payload.
-  if (usedSigningToken) {
-    const d = kmsProxy_('enr.serveSigningDocument', { signing_token: kmsSigningToken, file_id: fileId });
-    return {
-      filename:   d.filename || null,
-      mimeType:   d.mime_type || d.mimeType || null,
-      mime_type:  d.mime_type || d.mimeType || null,
-      base64:     d.base64,
-      // DOC-BYTES: hash/size calculados por el KMS sobre los bytes EXACTOS servidos
-      // (mismo sha256 que el PDF que recibe Click & Sign).
-      sha256:     d.sha256 || null,
-      size_bytes: (typeof d.size_bytes === 'number') ? d.size_bytes : null,
-    };
-  }
 
   // ── Guard IDOR de lectura: el recFiles debe pertenecer al grupo del token ───
   // ②17: la fila la sirve el KMS (`enr.ficheroDelExpediente`), con el MISMO filtro
@@ -9486,7 +9311,7 @@ function getDocument_(p) {
     // != grupo). Si bajo resume_token resolvemos (LAZY) un signing_token server-side, es un
     // PDF del paquete de firma (Carta/Contrato, origin_reference='signing_package:…') → lo
     // sirve el KMS (su dueño), que re-valida el signing_token + IDOR (KAL-4). KMS INTACTO.
-    const lazyKmsToken = kmsSigningToken || resolveKmsSigningToken();
+    const lazyKmsToken = resolveKmsSigningToken();
     if (lazyKmsToken) {
       const d = kmsProxy_('enr.serveSigningDocument', { signing_token: lazyKmsToken, file_id: fileId });
       // WIZARD-CACHE write-through (best-effort): la siguiente lectura del mismo doc
@@ -9569,7 +9394,7 @@ function getDocument_(p) {
   {
     Logger.log(redact_('[getDocument_] el KMS no entregó los bytes file=' + fileId +
       ' code=' + String(row.bytes_error || 'SIN_CODIGO') + ' — fallback proxy KMS.'));
-    const fbToken = kmsSigningToken || resolveKmsSigningToken();
+    const fbToken = resolveKmsSigningToken();
     if (fbToken) {
       const d = kmsProxy_('enr.serveSigningDocument', { signing_token: fbToken, file_id: fileId });
       // WIZARD-CACHE write-through (best-effort) — mismo motivo que el path lazy.
@@ -10090,163 +9915,6 @@ function appsheetRequest_(table, action, rows, selector, debugOut) {
 
 // ─── Signing token resolution (Ola 4 — P37) ──────────────────────────────────
 
-/**
- * ②17 (decimocuarto tramo, 2026-08-16) — LECTOR ÚNICO de la resolución del token de firma.
- *
- * Le pide al KMS `enr.resolveSigningToken` —ruta que YA existía y YA está declarada
- * `'public'` (`kis-app kms-server/_api.gs:75` + `:1265`, *«token-gated; signer may be a
- * family/external party»*)— lo que este fichero resolvía por su cuenta con SEIS lecturas
- * directas a AppSheet desde un proceso público y anónimo:
- *   · `sysSigningSessionSigners` + `sysSigningSessions` (`resolveSigningToken_`), y
- *   · `sysMilestones` + `sysMilestoneTypes`, DOS VECES, en los ayudantes de hitos
- *     `isMilestoneCompleted_` / `isDurableSigningMilestoneCompleted_`, hoy RETIRADOS.
- *
- * El comentario del bloque retirado se declaraba a sí mismo **«espejo VERBATIM del lector
- * canónico del KMS»** ⇒ eran DOS lectores del mismo dato, que es exactamente el anti-patrón
- * que §"Regla — refactors preservan el código probado" prohíbe. **PROHIBIDO escribir un
- * segundo**: la resolución de la firma se pide aquí y solo aquí.
- *
- * ⛔ **NO se manda ningún identificador de expediente ni el nombre de ninguna tabla.** El
- * bearer que viaja es el `signing_token`, que es la identidad de este camino (no hay
- * `resume_token` del que derivar nada: quien firma llega por su propio token). El KMS
- * resuelve firmante, sesión y expediente server-side desde la fila del token.
- *
- * ⚠️ **Devuelve TRES cosas, y hay que respetarlo** (mismo criterio que `_expedienteDelToken_`
- * y `_ficheroDelExpediente_`, que distinguen sus fallos):
- *   · `{ok:true,  resolucion:<obj>}`  → la respuesta del KMS, tal cual (válida o no válida:
- *     un `{valid:false, reason:'EXPIRED'}` es una RESPUESTA, no una avería).
- *   · `{ok:false, motivo:<msg>}`      → **no se pudo preguntar** (transporte: el KMS no
- *     responde, no está configurado, o devuelve algo ilegible).
- *
- * **Y esto CORRIGE el oro, a propósito.** El bloque retirado convertía un fallo de lectura
- * de AppSheet en `{valid:false, reason:'INVALID'}` ⇒ la familia leía *«tu enlace de firma no
- * vale»* cuando la verdad era que la base de datos no contestaba. Los dos caminos son
- * igual de CERRADOS (ninguno deja pasar a nadie), pero solo uno **nombra** el problema —
- * §"Falla hacia cerrado y NOMBRANDO". Mismo precedente que `KMS_UNREACHABLE` en la puerta.
- *
- * @param {string} token  el `signing_token` YA validado de forma por `assertValidSigningToken_`
- * @returns {{ok:boolean, resolucion:(Object|null), motivo:(string|null)}}
- * @private
- */
-function _resolucionDelTokenDeFirma_(token) {
-  try {
-    var r = kmsProxy_('enr.resolveSigningToken', { signing_token: String(token).trim() }) || {};
-    return { ok: true, resolucion: r, motivo: null };
-  } catch (e) {
-    var msg = (e && e.message) || String(e);
-    Logger.log(redact_('[_resolucionDelTokenDeFirma_] no se pudo preguntar al KMS — ' + msg));
-    return { ok: false, resolucion: null, motivo: msg };
-  }
-}
-
-/**
- * Valida el `signing_token` de un tutor contra `sysSigningSessionSigners` y resuelve el
- * estado de su sesión de firma. Idempotente — solo lectura.
- *
- * ②17 (decimocuarto tramo, 2026-08-16): **ya NO lee AppSheet.** Lo resuelve el KMS por el
- * lector ÚNICO `_resolucionDelTokenDeFirma_` (ver su cabecera). Lo que se queda AQUÍ —y
- * hay que conservarlo— es la **validación de forma** del token (P211: acepta UUID v4 con
- * guiones Y `dashless` de 32 hex, porque el KMS emite los suyos así) y el **recorte de
- * `signing_url`**, que se explica abajo.
- *
- * ⛔ **`signing_url` SE RECORTA AQUÍ, en el CONSUMIDOR — y no es un detalle de estilo.**
- * El KMS SÍ lo devuelve, y hace bien: esa misma ruta la usa el panel del KMS, donde la URL
- * del proveedor es legítima. Pero CLI 81 / S5 / KAL-NEW-1 cerró que **la resolución
- * PRE-AUTENTICACIÓN no revele la URL materializada del proveedor con solo el bearer**;
- * devolverla desde aquí REABRIRÍA esa mitigación. La URL sigue llegando SOLO por
- * `initiateSigningSession_` (`session.signerUrls`), una vez el tutor ya está dentro del
- * paso S-SIGN y el token ya salió de la barra de direcciones (S4). `SigningSteps.jsx` lee
- * `signerUrls` de ahí, nunca de esta función — verificado CLI 81.
- *
- * ⭐ **Y esto arregla CUATRO divergencias medidas contra `origin/master` el 2026-08-16**,
- * todas a favor de la familia:
- *   1. **El ancla de la sesión (DL-S105 §10).** Desde ese cambio la sesión cuelga del
- *      EXPEDIENTE del alumno, no de la solicitud. El KMS traduce con el lector único
- *      `enr_signingGroupIdForSession_` antes de buscar los hitos durables; aquí se usaba
- *      `session['entity_id']` **crudo** ⇒ al tutor que YA consintió y YA revisó **se le
- *      volvía a pedir todo, cada vez**.
- *   2. **El tipo de expediente (DL-E48).** Estaba escrito a mano (`ENR_ADMISSION_SCHOOL`);
- *      el KMS usa la clase que la propia sesión de firma ya lleva escrita ⇒ en un
- *      campamento se buscaba el hito bajo una clase que no es la suya.
- *   3. **`gdpr_blocked`** se devolvía `false` a pelo («deferred per roadmap §4.5»); el KMS
- *      lo CALCULA contra `sysConsentsLog`. Cambia el comportamiento, a mejor.
- *   4. **El plazo y la invalidación por estado**: el KMS aplica el vencimiento de la sesión
- *      (`expires_at`) y el rol `INVALIDATES_SIGNING_TOKENS` del catálogo del colegio, que
- *      aquí no existían — solo se miraban tres códigos escritos a mano.
- *
- * Per roadmap §4.2 (wizard-admissions-roadmap.md) + DL-E24 §6.
- *
- * @param {{ signing_token: string }} p
- * @returns {{ valid: true, signer_id, session_id, enrollment_group_id,
- *             guardian_person_id, signer_role, signer_status, steps }
- *        | { valid: false, reason: 'INVALID'|'EXPIRED'|'REVOKED', state?: string }}
- * @throws code='KMS_UNREACHABLE' si no se pudo PREGUNTAR (transporte) — nunca se disfraza
- *         de «token inválido».
- */
-function resolveSigningToken_(p) {
-  if (!p || !p.signing_token) throw new Error('signing_token required');
-
-  const token = String(p.signing_token).trim();
-
-  // Auditoría: solo el prefijo (KAL-11) — nunca el token entero.
-  Logger.log('[resolveSigningToken_] attempt token=' + token.substring(0, 8) + '...');
-
-  // P211: el KMS emite signing_tokens dashless (32-hex); el layout estricto UUID-v4
-  // (KAL-5) los rechazaba todos. assertValidSigningToken_ acepta v4-con-guiones Y
-  // dashless 32-hex (sigue hex-only). Se conserva AQUÍ: rechazar la forma antes de
-  // gastar un viaje al KMS es lo mismo que hacía antes de gastar una lectura.
-  try {
-    assertValidSigningToken_(token, 'signing_token');
-  } catch (_) {
-    Logger.log('[resolveSigningToken_] token format invalid');
-    return { valid: false, reason: 'INVALID' };
-  }
-
-  // ②54 (2026-09-06) — el cupo va DESPUÉS de validar la forma (no gastar cache en basura)
-  // y ANTES del viaje caro al KMS (mismo criterio que "Las CINCO puertas del asistente").
-  _checkSigningTokenRateLimit_(token);
-
-  const r = _resolucionDelTokenDeFirma_(token);
-  if (!r.ok) {
-    // No se pudo PREGUNTAR. Decirle a un tutor legítimo que su enlace de firma no vale
-    // porque el KMS está caído es peor que el fallo: se nombra.
-    const errK = new Error('No se pudo resolver el token de firma: ' + (r.motivo || 'KMS no disponible'));
-    errK.code = 'KMS_UNREACHABLE';
-    throw errK;
-  }
-
-  const res = r.resolucion || {};
-  if (!res.valid) {
-    const reason = res.reason || 'INVALID';
-    Logger.log('[resolveSigningToken_] invalid token: ' + reason);
-    const fuera = { valid: false, reason: reason };
-    if (res.state) fuera.state = res.state;
-    return fuera;
-  }
-
-  Logger.log(redact_('[resolveSigningToken_] valid=true signer=' + (res.signer_id || '') +
-    ' group=' + (res.enrollment_group_id || '')));
-
-  const steps = res.steps || {};
-  return {
-    valid:               true,
-    signer_id:           res.signer_id           || null,
-    session_id:          res.session_id          || null,
-    enrollment_group_id: res.enrollment_group_id || null,
-    guardian_person_id:  res.guardian_person_id  || null,
-    signer_role:         res.signer_role         || null,
-    signer_status:       res.signer_status       || null,
-    steps: {
-      billing_confirmed: !!steps.billing_confirmed,
-      gdpr_completed:    !!steps.gdpr_completed,
-      gdpr_blocked:      !!steps.gdpr_blocked,
-      review_completed:  !!steps.review_completed,
-      signed:            !!steps.signed,
-    },
-    // `signing_url` NO se copia — ver el ⛔ de la cabecera (CLI 81 / S5 / KAL-NEW-1).
-  };
-}
-
 // ─── WS4 — Wizard pre-firma proxies a KMS (CLI 40, P118, GATE-D resuelto) ────
 //
 // Los 4 endpoints de firma (saveBillingInfo, submitGdprConsents, confirmReview,
@@ -10258,10 +9926,8 @@ function resolveSigningToken_(p) {
 // puente anónimo↔KMS sin reimplementar lógica canónica.
 //
 // Cada proxy:
-//   1. Valida el `signing_token` (flujo /sign) vía requireSigningToken_ (CLI 45).
-//      El signing_token es el bearer canónico de las mutaciones /sign (paralelo
-//      a resume_token para /apply). Resuelve signer/session/grupo server-side.
-//   2. Reenvía `signing_token` al KMS (gate post-AD para Steps 8-11).
+//   1. Valida el enlace y resuelve quién firma (requireSignerIdentity_ / requireSignerContext_).
+//   2. Reenvía esa identidad al KMS (gate post-AD para Steps 8-11).
 //   3. Construye envelope `{action, payload, requestId}` per contrato KMS
 //      (apiCall en kms-server/_api.gs).
 //   4. Devuelve la `data` del envelope (o re-lanza `error` para que el
@@ -10552,7 +10218,6 @@ var ACCIONES_POR_LA_PUERTA_ = {
   'enr.datosDelEnvio':            true,
   'enr.comprobarSubidaDeDocumento': true,
   'enr.datosDeFirma':             true,
-  'enr.resolveSigningToken':      true,
   'enr.applyPaymentModality':     true,
   'enr.saveBillingInfoQueued':    true,
   'enr.submitGdprConsentsQueued': true,
@@ -12508,6 +12173,7 @@ function notifyLiveStateChange_(p) {
   // qué copias se tiran. Lo que no esté en el mapa las tira todas, igual que ayer.
   const clases = _wzClasesDelMotivo_(v.event.reason);
   const version = _bumpLiveStateVersion_(groupId, clases);
+  _apuntarToqueDelColegio_(groupId, v.event.reason);
 
   // ★ 2026-09-16 — Y SI EL AVISO TRAE LA COPIA REHECHA, SE ARCHIVA (Diego: «⛔ Invalidar NO
   // es actualizar»). El bump de arriba marca la copia vieja; esto la SUSTITUYE, así que el
@@ -13508,7 +13174,7 @@ function setCorsHeaders_(output) {
 // `SYS_SIGNING_SESSION_SIGNER`, que DL-E44 dejó como respaldo legado: los hitos vivos son
 // DURABLES del grupo, con el tutor en la evidencia. Conservarlo dejaba un SEGUNDO lector
 // del mismo dato, divergente y con el tipo de expediente escrito a mano (DL-E48).
-// Hoy los cuatro indicadores los resuelve el KMS; para verlos, `resolveSigningToken_`.
+// Hoy los cuatro indicadores los resuelve el KMS (`enr.datosDeFirma`).
 
 /**
  * EL INTERRUPTOR DE LA TRAZA (D171) — lector ÚNICO del estado real del interruptor.
@@ -13729,7 +13395,8 @@ function _espejoCalentarLaPuerta_(cache, copia) {
     // BARANDILLAS 2 y 3 — misma clave, misma forma, mismo techo que `requireResumeToken_`.
     cache.put(
       _claveCopiaPuerta_(token),
-      JSON.stringify({ gid: gid, fila: fila, exp: Date.now() + (COPIA_PUERTA_TTL_S_ * 1000) }),
+      JSON.stringify({ gid: gid, fila: fila, leida: Date.parse(copia.calculada_en || '') || 0,
+        exp: Date.now() + (COPIA_PUERTA_TTL_S_ * 1000) }),
       COPIA_PUERTA_TTL_S_);
     res.puerta = true;
 
@@ -13921,7 +13588,7 @@ function _espejoRecalentarDesdeLaMemoria_(cache, seAcaboElTiempo) {
           }
           // EL JUEZ Y LAS CUATRO BARANDILLAS VIVEN AHÍ DENTRO, donde están.
           var cal = _espejoCalentarLaPuerta_(cache, {
-            enrollment_group_id: gid, n: n, payload: env.data,
+            enrollment_group_id: gid, n: n, payload: env.data, calculada_en: env.t || null,
           });
           if (cal.puerta) { out.puertas++; out.recalentadas++; }
           if (cal.identidad) out.identidades++;

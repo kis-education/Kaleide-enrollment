@@ -43,10 +43,10 @@ export const isStepUpRequiredError = (e) =>
  *     identidad viaja en el enlace, no en el cliente (Diego: "resolver la identidad sabiendo
  *     el email con el que se solicita el link"). El backend lo valida contra BD (KAL-4/5).
  *   - recovered_email como COMPAT secundario (sessionStorage), si está.
- *   - si no hay resume_token, caemos al signing_token legacy.
+ *   - el token de firma NO se manda nunca: el servidor solo admite el enlace.
  * NUNCA mandamos un guardian/grupo del cliente — el backend deriva la identidad del token+n.
  */
-export function signingIdentity_({ resumeToken, signingToken, n, recoveredEmail, selectedEnrollmentId }) {
+export function signingIdentity_({ resumeToken, n, recoveredEmail, selectedEnrollmentId }) {
   if (resumeToken) {
     const out = { resume_token: resumeToken };
     if (n) out.n = n;                                  // identidad del enlace (email_id)
@@ -57,7 +57,6 @@ export function signingIdentity_({ resumeToken, signingToken, n, recoveredEmail,
     if (selectedEnrollmentId) out.selected_enrollment_id = selectedEnrollmentId;
     return out;
   }
-  if (signingToken) return { signing_token: signingToken };
   return {};
 }
 

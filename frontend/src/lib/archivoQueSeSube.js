@@ -23,3 +23,26 @@ export function porQueNoSeSube(archivo, { faltaElTipo = false, cuantos = 1 } = {
   // 18.bis.35 — con dos o más tipos el KMS rechaza la subida que no dice cuál.
   return faltaElTipo ? 'doc.type_required' : '';
 }
+
+/** Lo que se sabe explicar cuando el envío del archivo falla, por el código que manda el servidor. */
+const SUBIDA_FALLIDA = {
+  DOCUMENTO_NO_REGISTRADO: 'doc.upload_failed.not_registered',
+  DOCUMENTO_SIN_VINCULAR:  'doc.upload_failed.not_linked',
+  DOCUMENTO_SIN_DUENO:     'doc.upload_failed.no_owner',
+  DOCUMENTO_SIN_CONTENIDO: 'doc.upload_failed.no_content',
+  NOT_EDITABLE:            'doc.upload_failed.locked',
+  UNSUPPORTED_MIME:        'error.file_type',
+  MIME_MAGIC_MISMATCH:     'error.file_type',
+  FILE_TOO_LARGE:          'error.file_too_large',
+};
+
+/**
+ * Qué se le dice a la familia cuando su archivo no se subió. ⛔ NUNCA el mensaje del servidor: es
+ * técnico y en inglés. Un código que no se conoce (el colegio no contesta, falta configurar algo)
+ * dice lo que de verdad sirve: ahora no se puede, y la solicitud se puede enviar sin él.
+ */
+export function porQueNoSeSubio(e) {
+  const codigo = e && e.code;
+  if (codigo && Object.prototype.hasOwnProperty.call(SUBIDA_FALLIDA, codigo)) return SUBIDA_FALLIDA[codigo];
+  return e && e.transporte ? 'doc.upload_failed.no_answer' : 'doc.upload_failed.not_now';
+}

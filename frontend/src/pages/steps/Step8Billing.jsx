@@ -181,8 +181,8 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
 
   useEffect(() => {
     let alive = true;
-    if (!resumeToken && !signingToken) { setBudget({ subscriptions: [], modalities_available: false }); return undefined; }
-    gasCall('getSubscriptionBudget', signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail }))
+    if (!resumeToken) { setBudget({ subscriptions: [], modalities_available: false }); return undefined; }
+    gasCall('getSubscriptionBudget', signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail }))
       .then(res => {
         if (!alive) return;
         setBudgetErr('');
@@ -206,7 +206,7 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
     setModalityErr('');
     setApplying(modalityId);
     gasCall('applyPaymentModality', {
-      ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail }),
+      ...signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail }),
       subscription_id: subscriptionId,
       modality_id:     modalityId,
     })
@@ -279,10 +279,10 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
       return undefined;
     }
     // IDENTITY-COMPLETION (#30): identidad de SESIÓN (resume_token preferente; el backend
-    // resuelve el firmante server-side). El signing_token queda como compat. Si no hay
+    // resuelve el firmante server-side). Si no hay
     // NINGUNA identidad → reparto vacío.
-    if (!resumeToken && !signingToken) { setSavedSplits({ payers: [], per_participant: [] }); return undefined; }
-    gasCall('getSavedBillingSplits', signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail }))
+    if (!resumeToken) { setSavedSplits({ payers: [], per_participant: [] }); return undefined; }
+    gasCall('getSavedBillingSplits', signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail }))
       .then(res => {
         const norm = (res && typeof res === 'object')
           ? { payers: res.payers || [], per_participant: res.per_participant || [] }
@@ -438,8 +438,8 @@ export default function Step8Billing({ onAdvance, onBack, signingToken, resumeTo
     if (v) { setErr(v); return; }
     setErr('');
     // IDENTITY-FROM-LINK: identidad canónica = resume_token + `n` (email_id del enlace);
-    // el backend resuelve el firmante server-side. signing_token solo back-compat.
-    const body = { ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }) };
+    // el backend resuelve el firmante server-side.
+    const body = { ...signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId }) };
     if (perChild && applicants.length) body.per_participant = buildPerParticipantPayload();
     else body.payers = buildGroupPayload();
     log.info('[DBG billing] submit', {

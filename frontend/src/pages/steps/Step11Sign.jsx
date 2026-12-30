@@ -97,7 +97,7 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
       // Data-layer pieza 5: lectura de estado vía single-flight (de-dupe la tormenta
       // de create_only concurrentes). IDENTITY-COMPLETION (#30): identidad de SESIÓN.
       // ★ v1017: con el hijo elegido (el servidor ya lo honra en `create_only`, CLI 468).
-      const res = await initiateSigningRead({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId });
+      const res = await initiateSigningRead({ resumeToken, n: recoveryNonce, recoveredEmail, selectedEnrollmentId });
       setErr(''); // el sondeo sigue: en cuanto contesta, el aviso deja de ser cierto
       log.info('[DBG sign] readState', { initial, state: res && res.state, n_urls: ((res && res.signerUrls) || []).length });
       setSession(res);
@@ -136,7 +136,7 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
     try {
       // IDENTITY-COMPLETION (#29): identidad de SESIÓN (resume_token preferente).
       const res = await gasCall('initiateSigningSession', {
-        ...signingIdentity_({ resumeToken, signingToken, n: recoveryNonce, recoveredEmail }),
+        ...signingIdentity_({ resumeToken, n: recoveryNonce, recoveredEmail }),
         client_ip:     ipRef.current || undefined,
       });
       setSession(res);
