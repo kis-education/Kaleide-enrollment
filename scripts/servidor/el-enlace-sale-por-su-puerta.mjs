@@ -15,6 +15,9 @@
  *  · con una sola propiedad puesta no sale ninguna petición y se dice;
  *  · el correo se pide aunque la dirección de siempre rechace todo, y la portada contesta lo mismo con la
  *    puerta apagada, encendida y caída;
+ *  · un tutor que pide su enlace, entra, teclea su código, ve su solicitud y guarda los pasos 1 a 5 recibe
+ *    LO MISMO por los dos lados —también un rechazo—, y con la puerta encendida nada de eso sale por la otra
+ *    dirección; si la puerta no puede guardar, no se dice «guardado»;
  *  · la señal distingue apagada · llega · y por qué no llega, en una lista cerrada, una vez por minuto;
  *  · ni la llave ni el testigo salen en un registro, en un error ni en la señal; y el manifiesto no gana permisos.
  *
@@ -40,8 +43,19 @@ const TESTIGO = 'testigo-que-no-puede-salir'
 const G = '11111111-1111-4111-8111-111111111111'
 const VIEJO = '22222222-2222-4222-8222-222222222222'
 const NUEVO = '33333333-3333-4333-8333-333333333333'
-const LAS_SEIS = ['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.recuperacionDelCorreo',
-  'enr.renewApplicationSession', 'enr.reponerEnlaceAnterior', 'sys-public.sendNotification']
+const N = '55555555-5555-4555-8555-555555555555'
+const PERSONA = '66666666-6666-4666-8666-666666666666'
+const TRABAJO = '88888888-8888-4888-8888-888888888888'
+const PROGRAMA = '77777777-7777-4777-8777-777777777777'
+/** La portada · entrar y ver la solicitud · guardar los pasos 1 a 5. */
+const LAS_DE_LA_PUERTA = ['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.recuperacionDelCorreo',
+  'enr.renewApplicationSession', 'enr.reponerEnlaceAnterior', 'sys-public.sendNotification',
+  'enr.expedienteDelToken', 'enr.tutorQueRecupera', 'enr.hydrateApplication', 'enr.fetchApplicationLookups',
+  'qb-public.resolveSetForConsumer', 'enr.estadoDeLaAdmision', 'enr.copiasDeLasSolicitudesVivas', 'sys-public.sendAuthCode',
+  'enr.estadoDeLasPartes', 'enr.respondentesAutorizados', 'enr.estadoDelTrabajo', 'enr.wizardSaveStep', 'enr.savePersons',
+  'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses'].sort()
+/** Una que sigue por donde siempre. */
+const OTRA = 'enr.persistSubmitEnrollments'
 
 const BASE = { KMS_DEPLOYMENT_URL: SIEMPRE, QB_SERVICE_TOKEN: 'ficha', NOTIFY_HMAC_SECRET: 'secreto' }
 const ON = { ...BASE, KMS_PUERTA_URL: PUERTA + '/', KMS_PUERTA_SA_KEY: JSON.stringify({ client_email: 'cuenta@example.invalid', private_key: privateKey }) }
@@ -52,14 +66,35 @@ const RESPUESTAS = {
     submitted_at: null, abandoned_at: null, created_at: '2026-09-01T00:00:00.000Z', preferred_language: 'es' }], por_tutor: [], identificador_de_correo: {} }),
   'enr.renewApplicationSession': () => ({ resume_token: NUEVO, renewed: true, token_anterior: VIEJO }),
   'sys-public.sendNotification': () => ({ sent: true, queued: true }),
+  'sys-public.sendAuthCode': () => ({ sent: true }),
+  'enr.expedienteDelToken': (p) => ({ expediente: { enrollment_group_id: G, primary_email: CORREO, submitted_at: null, abandoned_at: null,
+    created_at: new Date().toISOString(), program_id: PROGRAMA, preferred_language: 'es', updated_at: '2026-09-01T00:00:00.000Z' },
+  ...(p.n || p.correo ? { identidad: { ok: true, correo: CORREO, tutor: PERSONA, email_id: N } } : {}),
+  ...(p.buzones_del_enlace ? { buzones_del_enlace: [CORREO] } : {}),
+  ...(p.copia_caliente ? { copia_caliente: { ok: true, copias: [{ enrollment_group_id: G, n: N, payload: SOLICITUD() }] } } : {}) }),
+  'enr.tutorQueRecupera': () => ({ correo: CORREO, tutor: PERSONA, email_id: N }),
+  'enr.hydrateApplication': () => SOLICITUD(),
+  'enr.fetchApplicationLookups': () => ({ programs: [{ program_id: PROGRAMA, designation: 'Uno' }], listas_no_leidas: ['idiomas'] }),
+  'qb-public.resolveSetForConsumer': () => ({ sets: [{ set_id: 's1', set_code: 'S', questions: [{ question_id: 'q1', response_type_code: 'TEXT', translations: [{ locale: 'es', text: 'Una' }] }] }] }),
+  'enr.estadoDeLaAdmision': () => ({ expedientes: [], personas: [], situaciones: [], guardados_sin_aterrizar: [], guardados_no_consultables: false }),
+  'enr.estadoDeLasPartes': () => ({ partes: [], mi_parte_enviada: false }),
+  'enr.respondentesAutorizados': () => ({ ids: [PERSONA] }),
+  'enr.estadoDelTrabajo': () => ({ trabajos: [{ job_id: TRABAJO, estado: 'hecho', motivo: null, descartes: [] }] }),
+  'enr.copiasDeLasSolicitudesVivas': (p) => (p.desde ? { copias: [], siguiente_desde: null } : { copias: [{ enrollment_group_id: G, n: N, payload: SOLICITUD() }], siguiente_desde: 8 }),
 }
+for (const a of ['enr.wizardSaveStep', 'enr.savePersons', 'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses']) {
+  RESPUESTAS[a] = () => ({ ok: true, queued: true, job_id: TRABAJO })
+}
+const SOLICITUD = () => ({ group: { enrollment_group_id: G, resume_token: NUEVO, primary_email: CORREO, submitted_at: null, abandoned_at: null,
+  created_at: new Date().toISOString(), program_id: PROGRAMA, preferred_language: 'es' },
+persons: [{ person_id: PERSONA, first_name: 'Inventada', emails: [{ email_id: N, value: CORREO, email: CORREO }] }], guardians: [{ person_id: PERSONA, email_id: N, email: CORREO }], degraded_sections: [] })
 const bien = (o) => ({ codigo: 200, texto: JSON.stringify(o) })
-const atiende = (url, op) => { const a = JSON.parse(op.payload).action; return bien({ success: true, data: (RESPUESTAS[a] || (() => ({ ok: a })))() }) }
+const atiende = (url, op) => { const a = JSON.parse(op.payload).action; return bien({ success: true, data: (RESPUESTAS[a] || (() => ({ ok: a })))(JSON.parse(op.payload).payload) }) }
 const testigo = () => bien({ id_token: TESTIGO })
 const SANA = { ok: true, solo_asistente: true, base: true, memoria: true, falta: [] }
 
-function cargar (fuente, { props = BASE, puerta = atiende, siempre = atiende, google = testigo, salud = () => bien(SANA) } = {}) {
-  const cache = new Map(); const salidas = []; const dichos = []; let uuid = 0
+function cargar (fuente, { props = BASE, puerta = atiende, siempre = atiende, google = testigo, salud = () => bien(SANA), hasta = {} } = {}) {
+  const { cache = new Map(), salidas = [], dichos = [], cuenta = { uuid: 0 } } = hasta     // lo que sobrevive de una ejecución a la siguiente
   const responder = (url, op) => {
     salidas.push({ url, op: { ...op, headers: { ...(op.headers || {}) } } })
     const r = url.startsWith('https://oauth2.googleapis.com/') ? google(url, op)
@@ -83,7 +118,7 @@ function cargar (fuente, { props = BASE, puerta = atiende, siempre = atiende, go
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => texto().setContent(t) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock () {}, releaseLock () {} }) },
     Utilities: {
-      getUuid: () => '44444444-4444-4444-8444-' + String(++uuid).padStart(12, '0'), sleep () {}, formatDate: () => '2026-01-01',
+      getUuid: () => '44444444-4444-4444-8444-' + String(++cuenta.uuid).padStart(12, '0'), sleep () {}, formatDate: () => '2026-01-01',
       base64EncodeWebSafe: (s) => bytes(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       base64Encode: (s) => bytes(s).toString('base64'), base64DecodeWebSafe: (s) => firmados(Buffer.from(String(s), 'base64url')),
       computeDigest: (_a, s) => firmados(crypto.createHash('sha256').update(bytes(s)).digest()),
@@ -105,6 +140,38 @@ const comoSiempre = (accion, payload) => JSON.stringify({ url: SIEMPRE, op: { me
   followRedirects: true, muteHttpExceptions: true } })
 const falla = (f) => { try { f(); return null } catch (e) { return e } }
 
+/** Lo que hace un tutor: pide el enlace, entra, teclea su código, mira y guarda. Cada petición es OTRA ejecución. */
+function recorrido (fuente, o) {
+  const hasta = { cache: new Map(), salidas: [], dichos: [], cuenta: { uuid: 0 } }; const pasos = []
+  const pide = (que, action, payload) => {
+    const antes = hasta.salidas.length; const x = cargar(fuente, { ...o, hasta })
+    const r = x.ctx.doPost({ postData: { contents: JSON.stringify({ action, ...payload }) } }).getContent()
+    pasos.push({ que, r, fueron: hasta.salidas.slice(antes).map(accionDe).filter(Boolean) })
+    return JSON.parse(r)
+  }
+  const yo = { resume_token: NUEVO, n: N, lang: 'es', pv: 'pagina-1' }
+  const enlace = pide('pedir el enlace', 'sendMagicLink', { primary_email: CORREO, recaptcha_token: 'x', lang: 'es' })
+  pide('calentar', 'warmBundle', { ticket: enlace.warm_ticket })
+  pide('abrir el enlace', 'hydrateSession', yo)
+  hasta.cache.clear()
+  pide('pedir el código', 'sendVerificationCode', { ...yo, stepup: true })
+  const c = hasta.salidas.filter((s) => accionDe(s) === 'sys-public.sendAuthCode').map((s) => JSON.stringify(JSON.parse(s.op.payload).payload).match(/"(\d{6})"/)).filter(Boolean).pop()
+  pide('teclear el código', 'verifyEmail', { ...yo, stepup: true, code: c ? c[1] : 'ninguno' })
+  for (const a of ['hydrateSession', 'fetchLookups', 'getAdmissionState', 'getLiveStateVersion', 'refrescarVentana', 'warmSession', 'estadoDeLasPartes']) pide(a, a, { ...yo, language: 'es' })
+  pide('fetchQuestions', 'fetchQuestions', { context_code: 'ENROLLMENT', lang: 'es', program_id: PROGRAMA })
+  pide('paso 1', 'saveStep', { ...yo, step: 'application', payload: { program_id: PROGRAMA, desired_start_date: '2027-09-01' } })
+  pide('paso 2', 'saveStep', { ...yo, step: 'persons', payload: { persons: [{ person_id: PERSONA, first_name: 'Inventada' }] } })
+  pide('paso 3', 'saveStep', { ...yo, step: 'relations', payload: { relations: [] } })
+  pide('paso 4', 'saveStep', { ...yo, step: 'health', payload: { health: [] } })
+  pide('paso 4 bis', 'saveNeae', { ...yo, neae: [{ person_id: PERSONA, condition: 'x' }] })
+  pide('paso 5', 'saveResponses', { ...yo, responses: [{ question_id: N, respondent_id: PERSONA, response_text: 'algo' }] })
+  pide('cómo acabó', 'estadoDelGuardado', { ...yo, job_ids: [TRABAJO] })
+  hasta.cache.clear()
+  const x = cargar(fuente, { ...o, hasta }); const rep = x.ctx.espejoRefrescarCopias()
+  pasos.push({ que: 'el repaso', r: JSON.stringify({ archivadas: rep.archivadas, vueltas: rep.vueltas, error: rep.error }), fueron: [] })
+  return { ...hasta, pasos, codigo: c ? c[1] : null }
+}
+
 function afirmaciones (fuente) {
   const fallos = []; let total = 0
   const ok = (c, que) => { total++; if (!c) fallos.push(que) }
@@ -112,10 +179,10 @@ function afirmaciones (fuente) {
   const faltan = ['kmsProxy_', '_wzKmsFetchAll_', '_puertaDeLaAccion_', '_testigoDeLaPuerta_', '_senalDeLaPuerta_', 'sendMagicLink_', 'doGet'].filter((n) => typeof m.ctx[n] !== 'function')
   if (faltan.length) return { ciego: faltan.join(', '), fallos, total }
 
-  ok(JSON.stringify(Object.keys(m.ctx.ACCIONES_POR_LA_PUERTA_).sort()) === JSON.stringify(LAS_SEIS), 'la lista son las seis de la portada')
+  ok(JSON.stringify(Object.keys(m.ctx.ACCIONES_POR_LA_PUERTA_).sort()) === JSON.stringify(LAS_DE_LA_PUERTA), 'la lista son las de la portada, las de entrar y las de guardar')
 
   // ── APAGADA ──
-  for (const a of [...LAS_SEIS, 'enr.saveStep']) {
+  for (const a of [...LAS_DE_LA_PUERTA, OTRA]) {
     m = cargar(fuente); m.ctx.kmsProxy_(a, { x: 1 })
     ok(m.salidas.length === 1 && sinId(m.salidas[0]) === comoSiempre(a, { x: 1 }), 'apagada, ' + a + ' sale como siempre')
     m = cargar(fuente); m.ctx._wzKmsFetchAll_([{ action: a, payload: { x: 1 } }])
@@ -127,14 +194,14 @@ function afirmaciones (fuente) {
 
   // ── ENCENDIDA ──
   m = cargar(fuente, { props: ON })
-  for (const a of LAS_SEIS) m.ctx.kmsProxy_(a, { x: 1 })
-  m.ctx._wzKmsFetchAll_([{ action: 'enr.expedientesDelCorreo', payload: { x: 1 } }, { action: 'enr.saveStep', payload: { x: 1 } }])
-  m.ctx.kmsProxy_('enr.saveStep', { x: 1 })
+  for (const a of LAS_DE_LA_PUERTA) m.ctx.kmsProxy_(a, { x: 1 })
+  m.ctx._wzKmsFetchAll_([{ action: 'enr.expedientesDelCorreo', payload: { x: 1 } }, { action: OTRA, payload: { x: 1 } }])
+  m.ctx.kmsProxy_(OTRA, { x: 1 })
   const aGoogle = m.salidas.filter((s) => s.url === 'https://oauth2.googleapis.com/token')
   const aPuerta = m.salidas.filter((s) => s.url.startsWith(PUERTA)); const aSiempre = m.salidas.filter((s) => s.url === SIEMPRE)
-  ok(aPuerta.length === 7 && aPuerta.every((s) => s.url === PUERTA + '/asistente' && s.op.headers.Authorization === 'Bearer ' + TESTIGO), 'encendida, las seis van a la puerta con su testigo, por los dos transportes')
+  ok(aPuerta.length === LAS_DE_LA_PUERTA.length + 1 && aPuerta.every((s) => s.url === PUERTA + '/asistente' && s.op.headers.Authorization === 'Bearer ' + TESTIGO), 'encendida, las de la lista van a la puerta con su testigo, por los dos transportes')
   ok(aPuerta.every((s) => JSON.stringify(JSON.parse(s.op.payload).payload) === JSON.stringify({ service_token: 'ficha', x: 1 })), 'el cuerpo es el mismo')
-  ok(aSiempre.length === 2 && aSiempre.every((s) => sinId(s) === comoSiempre('enr.saveStep', { x: 1 })), 'las demás siguen por donde siempre')
+  ok(aSiempre.length === 2 && aSiempre.every((s) => sinId(s) === comoSiempre(OTRA, { x: 1 })), 'las demás siguen por donde siempre')
   ok(aGoogle.length === 1, 'el testigo se pide UNA vez')
   if (aGoogle.length) {
     const [c, p, f] = aGoogle[0].op.payload.assertion.split('.')
@@ -164,13 +231,37 @@ function afirmaciones (fuente) {
   const portada = (o) => { const x = cargar(fuente, o); x.r = x.ctx.sendMagicLink_({ primary_email: CORREO, recaptcha_token: 'x' }); return x }
   const on = portada({ props: ON, siempre: cerrada }); const avisos = on.salidas.filter((s) => accionDe(s) === 'sys-public.sendNotification')
   ok(avisos.length === 1 && avisos[0].url === PUERTA + '/asistente' && JSON.stringify(JSON.parse(avisos[0].op.payload).payload).includes(NUEVO), 'el correo se pide UNA vez, por la puerta y con el enlace nuevo, aunque la dirección de siempre rechace todo')
-  ok(on.salidas.filter((s) => LAS_SEIS.includes(accionDe(s))).every((s) => s.url.startsWith(PUERTA)), 'nada de la portada sale por la otra dirección')
+  ok(on.salidas.filter((s) => LAS_DE_LA_PUERTA.includes(accionDe(s))).every((s) => s.url.startsWith(PUERTA)), 'nada de la portada sale por la otra dirección')
   const formas = [on, portada({}), portada({ siempre: cerrada }), portada({ props: ON, puerta: () => ({ codigo: 503, texto: '' }) }), portada({ props: { ...BASE, KMS_PUERTA_URL: PUERTA } })].map((x) => forma(x.r))
   ok(new Set(formas).size === 1 && formas[0].includes('["sent",true]'), 'la portada contesta lo mismo en los cinco casos: ' + [...new Set(formas)].join(' / '))
   m = cargar(fuente, { props: ON, siempre: cerrada, puerta: (u, o) => (accionDe({ op: o }) === 'sys-public.sendNotification' ? bien({ success: false, error: { code: 'X', message: 'x' } }) : atiende(u, o)) })
   m.ctx.sendMagicLink_({ primary_email: CORREO, recaptcha_token: 'x' })
   const rep = m.salidas.filter((s) => accionDe(s) === 'enr.reponerEnlaceAnterior')
   ok(rep.length === 1 && rep[0].url.startsWith(PUERTA) && JSON.parse(rep[0].op.payload).payload.token_anterior === VIEJO, 'si el correo no se acepta, el enlace anterior se repone por la puerta')
+
+  // ── ENTRAR Y GUARDAR ──
+  const paso = recorrido(fuente, {}); const dentro = recorrido(fuente, { props: ON, siempre: cerrada })
+  const quieto = (t) => t.replace(/"ms":\d+/g, '"ms":0').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T').replace(/"(calculada_en|ts)":\d+/g, '"$1":0')
+  const alKms = (x) => x.salidas.filter((s) => s.url === SIEMPRE || s.url.startsWith(PUERTA))
+  const visto = new Set(alKms(paso).map(accionDe)); const sinVer = LAS_DE_LA_PUERTA.filter((a) => !visto.has(a) && !['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.reponerEnlaceAnterior'].includes(a))
+  const malos = paso.pasos.filter((p) => (p.que === 'el repaso' ? p.r !== '{"archivadas":1,"vueltas":2,"error":null}' : JSON.parse(p.r).ok !== true))
+  ok(!sinVer.length && paso.codigo && !malos.length, 'el recorrido ejercita de verdad la entrada y los guardados: falta ' + sinVer.join(', ') + malos.map((p) => ' · ' + p.que + ': ' + p.r.slice(0, 160)).join(''))
+  paso.pasos.forEach((p, i) => ok(quieto(dentro.pasos[i].r) === quieto(p.r), 'encendida y con la otra dirección cerrada, «' + p.que + '» contesta lo mismo: ' + dentro.pasos[i].r.slice(0, 160)))
+  ok(paso.pasos.concat(dentro.pasos).filter((p) => p.que === 'abrir el enlace').every((p) => !p.fueron.length), 'el envío deja el clic listo: abrir el enlace recién pedido no pregunta nada, por ninguno de los dos lados')
+  const fuera = [...new Set(dentro.salidas.filter((s) => s.url === SIEMPRE).map(accionDe))]
+  ok(!fuera.some((a) => LAS_DE_LA_PUERTA.includes(a)), 'nada de entrar ni de guardar sale por la otra dirección: ' + fuera.join(', '))
+  const cuerpos = (x) => alKms(x).filter((s) => LAS_DE_LA_PUERTA.includes(accionDe(s))).map((s) => { const b = JSON.parse(s.op.payload); const { signature, timestamp, nonce, ...c } = b.payload; if (c.context) delete c.context._traza; return JSON.stringify([b.action, c]) })
+  const [c1, c2] = [cuerpos(paso), cuerpos(dentro)]
+  ok(c1.length > 20 && c1.join() === c2.join(), 'a la puerta se le pide exactamente lo mismo, en el mismo orden: ' + (c1.find((c, i) => c !== c2[i]) || '').slice(0, 200))
+  ok(dentro.pasos.find((p) => p.que === 'fetchLookups').r.includes('"listas_no_leidas":["idiomas"]'), 'lo que no se pudo leer llega dicho')
+  const esGuardar = (op) => /save|wizardSaveStep/.test(accionDe({ op }))
+  const no = (url, op) => (esGuardar(op) ? bien({ success: false, error: { code: 'NOT_EDITABLE', message: 'x' } }) : atiende(url, op))
+  const a1 = recorrido(fuente, { siempre: no }); const a2 = recorrido(fuente, { props: ON, siempre: cerrada, puerta: no })
+  ok(a1.pasos.some((p) => p.r.includes('NOT_EDITABLE')) && a1.pasos.every((p, i) => quieto(p.r) === quieto(a2.pasos[i].r)), 'un guardado rechazado se dice igual por los dos lados')
+  const a3 = recorrido(fuente, { props: ON, puerta: (url, op) => (esGuardar(op) ? { codigo: 503, texto: '{}' } : atiende(url, op)) }); const guardados = a3.pasos.filter((p) => p.que.startsWith('paso '))
+  ok(guardados.length === 6 && guardados.every((p) => JSON.parse(p.r).ok === false) && !a3.salidas.some((s) => s.url === SIEMPRE && LAS_DE_LA_PUERTA.includes(accionDe(s))), 'si la puerta no puede guardar, no se dice «guardado» y no se intenta por la otra')
+  const dichoDentro = dentro.dichos.join('\n') + a3.dichos.join('\n'); const salio = [['el correo', CORREO], ['el enlace', NUEVO], ['el enlace', VIEJO], ['el código', dentro.codigo], ['el testigo', TESTIGO], ['un nombre', 'Inventada']].filter(([, t]) => dichoDentro.includes(t)).map(([q]) => q)
+  ok(dichoDentro.length > 200 && !salio.length, 'nada de eso sale en el registro: ' + salio.join(', '))
 
   // ── LA SEÑAL ──
   const senal = (x, p = { senal: 'puerta' }) => JSON.parse(x.ctx.doGet({ parameter: p }).getContent())
@@ -219,6 +310,9 @@ try {
       ['el otro tampoco', cambia('UrlFetchApp.fetch(puerta ? puerta.url : kmsUrl, {', 'UrlFetchApp.fetch(kmsUrl, {')],
       ['todo va a la puerta', cambia('if (!Object.prototype.hasOwnProperty.call(ACCIONES_POR_LA_PUERTA_, action)) return null;', '')],
       ['una acción se cae de la lista', cambia("  'enr.renewApplicationSession':  true,\n", '')],
+      ['guardar sale por la otra', cambia("  'enr.savePersons':              true,\n", '')],
+      ['ver la solicitud sale por la otra', cambia("  'enr.hydrateApplication':       true,\n", '')],
+      ['un guardado que la puerta no pudo hacer se da por bueno', cambia("extra = kmsProxy_('enr.savePersons', {", "extra = ((a, b) => { try { return kmsProxy_(a, b) } catch (e) { return {} } })('enr.savePersons', {")],
       ['a medias se sale por la de siempre', cambia('if (!base && !clave) return null;', 'if (!base || !clave) return null;')],
       ['si falla, se prueba por la otra', cambia('UrlFetchApp.fetch(puerta ? puerta.url : kmsUrl, {', 'UrlFetchApp.fetch(puerta && intento === 1 ? puerta.url : kmsUrl, {')],
       ['el testigo no se guarda', cambia('  _PUERTA_TESTIGO_ = cuerpo.id_token;\n', '').replace("cache.put(PUERTA_CLAVE_TESTIGO_, cuerpo.id_token, 3300);", '')],

@@ -10524,6 +10524,25 @@ var ACCIONES_POR_LA_PUERTA_ = {
   'enr.renewApplicationSession':  true,
   'enr.reponerEnlaceAnterior':    true,
   'sys-public.sendNotification':  true,
+  // Entrar: el enlace, el código y ver la solicitud. Y el repaso de fondo que la mantiene caliente.
+  'enr.expedienteDelToken':       true,
+  'enr.tutorQueRecupera':         true,
+  'enr.hydrateApplication':       true,
+  'enr.fetchApplicationLookups':  true,
+  'qb-public.resolveSetForConsumer': true,
+  'enr.estadoDeLaAdmision':       true,
+  'enr.copiasDeLasSolicitudesVivas': true,
+  'sys-public.sendAuthCode':      true,
+  // Guardar los pasos 1 a 5, y preguntar después cómo acabó.
+  'enr.estadoDeLasPartes':        true,
+  'enr.respondentesAutorizados':  true,
+  'enr.estadoDelTrabajo':         true,
+  'enr.wizardSaveStep':           true,
+  'enr.savePersons':              true,
+  'enr.saveRelations':            true,
+  'enr.saveHealth':               true,
+  'enr.saveNeae':                 true,
+  'enr.saveResponses':            true,
 };
 
 /** @private El testigo de esta ejecución: no se vuelve a pedir dentro de la misma petición. */
