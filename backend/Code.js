@@ -10543,6 +10543,27 @@ var ACCIONES_POR_LA_PUERTA_ = {
   'enr.saveHealth':               true,
   'enr.saveNeae':                 true,
   'enr.saveResponses':            true,
+  // Los pasos 6 a 11: los importes, la forma de pago, quitar, avisar a otro tutor, enviar, cerrar y pedir ayuda.
+  // ⛔ Subir y servir un papel e iniciar la firma siguen por donde siempre: necesitan Drive.
+  'enr.simularCuotas':            true,
+  'enr.huellaDeSimulacion':       true,
+  'enr.getSubscriptionBudget':    true,
+  'enr.getSavedBillingSplits':    true,
+  'enr.datosDelEnvio':            true,
+  'enr.comprobarSubidaDeDocumento': true,
+  'enr.datosDeFirma':             true,
+  'enr.resolveSigningToken':      true,
+  'enr.applyPaymentModality':     true,
+  'enr.saveBillingInfoQueued':    true,
+  'enr.submitGdprConsentsQueued': true,
+  'enr.confirmReviewQueued':      true,
+  'enr.initiateSigningSessionQueued': true,
+  'enr.retirarDeLaSolicitud':     true,
+  'enr.persistSubmitSideEffects': true,
+  'enr.avisarATutorDeLaSolicitud': true,
+  'enr.persistSubmitEnrollments': true,
+  'enr.abandonApplicationSession': true,
+  'enr.requestCorrection':        true,
 };
 
 /** @private El testigo de esta ejecución: no se vuelve a pedir dentro de la misma petición. */

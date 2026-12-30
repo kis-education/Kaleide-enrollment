@@ -18,6 +18,8 @@
  *  · un tutor que pide su enlace, entra, teclea su código, ve su solicitud y guarda los pasos 1 a 5 recibe
  *    LO MISMO por los dos lados —también un rechazo—, y con la puerta encendida nada de eso sale por la otra
  *    dirección; si la puerta no puede guardar, no se dice «guardado»;
+ *  · y lo mismo del paso 6 al final —ver las cuotas, quitar, avisar a otro tutor, enviar, pedir ayuda, elegir
+ *    cómo se paga, los permisos, la lectura, empezar la firma y cerrar—: por la otra solo sale lo de Drive;
  *  · la señal distingue apagada · llega · y por qué no llega, en una lista cerrada, una vez por minuto;
  *  · ni la llave ni el testigo salen en un registro, en un error ni en la señal; y el manifiesto no gana permisos.
  *
@@ -47,19 +49,27 @@ const N = '55555555-5555-4555-8555-555555555555'
 const PERSONA = '66666666-6666-4666-8666-666666666666'
 const TRABAJO = '88888888-8888-4888-8888-888888888888'
 const PROGRAMA = '77777777-7777-4777-8777-777777777777'
-/** La portada · entrar y ver la solicitud · guardar los pasos 1 a 5. */
+const LAS_DEL_6_AL_11 = ['enr.simularCuotas', 'enr.huellaDeSimulacion', 'enr.getSubscriptionBudget', 'enr.getSavedBillingSplits', 'enr.datosDelEnvio',
+  'enr.comprobarSubidaDeDocumento', 'enr.datosDeFirma', 'enr.resolveSigningToken', 'enr.applyPaymentModality', 'enr.saveBillingInfoQueued',
+  'enr.submitGdprConsentsQueued', 'enr.confirmReviewQueued', 'enr.initiateSigningSessionQueued', 'enr.retirarDeLaSolicitud',
+  'enr.persistSubmitSideEffects', 'enr.avisarATutorDeLaSolicitud', 'enr.persistSubmitEnrollments', 'enr.abandonApplicationSession',
+  'enr.requestCorrection']
+/** La portada · entrar y ver la solicitud · guardar los pasos 1 a 5 · los pasos 6 a 11. */
 const LAS_DE_LA_PUERTA = ['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.recuperacionDelCorreo',
   'enr.renewApplicationSession', 'enr.reponerEnlaceAnterior', 'sys-public.sendNotification',
   'enr.expedienteDelToken', 'enr.tutorQueRecupera', 'enr.hydrateApplication', 'enr.fetchApplicationLookups',
   'qb-public.resolveSetForConsumer', 'enr.estadoDeLaAdmision', 'enr.copiasDeLasSolicitudesVivas', 'sys-public.sendAuthCode',
   'enr.estadoDeLasPartes', 'enr.respondentesAutorizados', 'enr.estadoDelTrabajo', 'enr.wizardSaveStep', 'enr.savePersons',
-  'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses'].sort()
-/** Una que sigue por donde siempre. */
-const OTRA = 'enr.persistSubmitEnrollments'
+  'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses', ...LAS_DEL_6_AL_11].sort()
+/** Las que necesitan Drive: siguen por donde siempre. */
+const LAS_DE_DRIVE = ['enr.persistUploadedDocument', 'enr.ficheroDelExpediente', 'enr.serveSigningDocument', 'enr.initiateSigningSession']
+const OTRA = LAS_DE_DRIVE[0]
 
 const BASE = { KMS_DEPLOYMENT_URL: SIEMPRE, QB_SERVICE_TOKEN: 'ficha', NOTIFY_HMAC_SECRET: 'secreto' }
 const ON = { ...BASE, KMS_PUERTA_URL: PUERTA + '/', KMS_PUERTA_SA_KEY: JSON.stringify({ client_email: 'cuenta@example.invalid', private_key: privateKey }) }
 
+/** Cuándo se envió la solicitud, para el otro lado. */
+let enviada = null
 /** Lo que contesta el otro lado cuando está bien. */
 const RESPUESTAS = {
   'enr.recuperacionDelCorreo': () => ({ por_correo_principal: [{ enrollment_group_id: G, resume_token: VIEJO, primary_email: CORREO,
@@ -67,7 +77,7 @@ const RESPUESTAS = {
   'enr.renewApplicationSession': () => ({ resume_token: NUEVO, renewed: true, token_anterior: VIEJO }),
   'sys-public.sendNotification': () => ({ sent: true, queued: true }),
   'sys-public.sendAuthCode': () => ({ sent: true }),
-  'enr.expedienteDelToken': (p) => ({ expediente: { enrollment_group_id: G, primary_email: CORREO, submitted_at: null, abandoned_at: null,
+  'enr.expedienteDelToken': (p) => ({ expediente: { enrollment_group_id: G, primary_email: CORREO, submitted_at: enviada, abandoned_at: null,
     created_at: new Date().toISOString(), program_id: PROGRAMA, preferred_language: 'es', updated_at: '2026-09-01T00:00:00.000Z' },
   ...(p.n || p.correo ? { identidad: { ok: true, correo: CORREO, tutor: PERSONA, email_id: N } } : {}),
   ...(p.buzones_del_enlace ? { buzones_del_enlace: [CORREO] } : {}),
@@ -76,16 +86,34 @@ const RESPUESTAS = {
   'enr.hydrateApplication': () => SOLICITUD(),
   'enr.fetchApplicationLookups': () => ({ programs: [{ program_id: PROGRAMA, designation: 'Uno' }], listas_no_leidas: ['idiomas'] }),
   'qb-public.resolveSetForConsumer': () => ({ sets: [{ set_id: 's1', set_code: 'S', questions: [{ question_id: 'q1', response_type_code: 'TEXT', translations: [{ locale: 'es', text: 'Una' }] }] }] }),
-  'enr.estadoDeLaAdmision': () => ({ expedientes: [], personas: [], situaciones: [], guardados_sin_aterrizar: [], guardados_no_consultables: false }),
+  'enr.estadoDeLaAdmision': () => ({ expedientes: enviada ? [{ enrollment_id: HIJO, applicant_person_id: HIJO, current_state_id: SES }] : [], personas: [], situaciones: enviada ? [{ state_id: SES, state_code: 'RQ', designation: 'Recibida', display_order: 2 }] : [], guardados_sin_aterrizar: [], guardados_no_consultables: false }),
   'enr.estadoDeLasPartes': () => ({ partes: [], mi_parte_enviada: false }),
   'enr.respondentesAutorizados': () => ({ ids: [PERSONA] }),
   'enr.estadoDelTrabajo': () => ({ trabajos: [{ job_id: TRABAJO, estado: 'hecho', motivo: null, descartes: [] }] }),
   'enr.copiasDeLasSolicitudesVivas': (p) => (p.desde ? { copias: [], siguiente_desde: null } : { copias: [{ enrollment_group_id: G, n: N, payload: SOLICITUD() }], siguiente_desde: 8 }),
 }
-for (const a of ['enr.wizardSaveStep', 'enr.savePersons', 'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses']) {
+for (const a of ['enr.saveBillingInfoQueued', 'enr.submitGdprConsentsQueued', 'enr.confirmReviewQueued', 'enr.initiateSigningSessionQueued', 'enr.persistSubmitSideEffects', 'enr.abandonApplicationSession',
+  'enr.wizardSaveStep', 'enr.savePersons', 'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses']) {
   RESPUESTAS[a] = () => ({ ok: true, queued: true, job_id: TRABAJO })
 }
-const SOLICITUD = () => ({ group: { enrollment_group_id: G, resume_token: NUEVO, primary_email: CORREO, submitted_at: null, abandoned_at: null,
+const HIJO = '99999999-9999-4999-8999-999999999999'
+const SES = 'aaaaaaaa-1111-4111-8111-111111111111'
+const FIRMA = 'aaaaaaaa-2222-4222-8222-222222222222'
+Object.assign(RESPUESTAS, {
+  'enr.simularCuotas': () => ({ planes: [{ net_cents: 497251 }], huella: 'h1' }),
+  'enr.huellaDeSimulacion': () => ({ huella: 'h1' }),
+  'enr.getSubscriptionBudget': () => ({ subscriptions: [{ net_cents: 409501 }], modalities_available: true }),
+  'enr.getSavedBillingSplits': () => ({ payers: [{ payer_person_id: PERSONA, split_percentage: 100 }], per_participant: [] }),
+  'enr.datosDelEnvio': () => ({ personas: [{ person_id: PERSONA, person_type_id: 'guardian' }, { person_id: HIJO, person_type_id: 'applicant' }], telefonos: [{ person_id: PERSONA, value: '34600000000' }], idioma: 'es' }),
+  'enr.datosDeFirma': () => ({ sessions: [{ session_id: SES, entity_id: HIJO, current_state_code: 'DRAFT' }],
+    signers_by_session: { [SES]: [{ signer_id: N, session_id: SES, signer_person_id: PERSONA, signing_token: FIRMA, signing_order: 1 }] }, admision_resuelta: true }),
+  'enr.persistSubmitEnrollments': () => { enviada = '2026-10-01T00:00:00.000Z'; return { submitted: true, partial: false, enrollment_ids: [HIJO], tutores_total: 1, tutores_que_enviaron: 1, falta_por_enviar: 0 } },
+  'enr.applyPaymentModality': () => ({ applied: true, items_updated: 1, budget: { subscriptions: [{ net_cents: 400000 }] } }),
+  'enr.retirarDeLaSolicitud': () => ({ ok: true, retirados: 1, resultados: [] }),
+  'enr.avisarATutorDeLaSolicitud': () => ({ ok: true, enviado: true }),
+  'enr.requestCorrection': () => ({ ok: true, requested: true, marked: 1 }),
+})
+const SOLICITUD = () => ({ group: { enrollment_group_id: G, resume_token: NUEVO, primary_email: CORREO, submitted_at: enviada, abandoned_at: null,
   created_at: new Date().toISOString(), program_id: PROGRAMA, preferred_language: 'es' },
 persons: [{ person_id: PERSONA, first_name: 'Inventada', emails: [{ email_id: N, value: CORREO, email: CORREO }] }], guardians: [{ person_id: PERSONA, email_id: N, email: CORREO }], degraded_sections: [] })
 const bien = (o) => ({ codigo: 200, texto: JSON.stringify(o) })
@@ -150,6 +178,7 @@ function recorrido (fuente, o) {
     return JSON.parse(r)
   }
   const yo = { resume_token: NUEVO, n: N, lang: 'es', pv: 'pagina-1' }
+  enviada = null
   const enlace = pide('pedir el enlace', 'sendMagicLink', { primary_email: CORREO, recaptcha_token: 'x', lang: 'es' })
   pide('calentar', 'warmBundle', { ticket: enlace.warm_ticket })
   pide('abrir el enlace', 'hydrateSession', yo)
@@ -172,6 +201,39 @@ function recorrido (fuente, o) {
   return { ...hasta, pasos, codigo: c ? c[1] : null }
 }
 
+/** Los pasos 6 a 11 y cerrar la solicitud, con el código ya tecleado. Cada petición es OTRA ejecución. */
+function hastaEnviar (fuente, o) {
+  const hasta = { cache: new Map(), salidas: [], dichos: [], cuenta: { uuid: 0 } }; const pasos = []
+  const pide = (que, action, payload) => {
+    const x = cargar(fuente, { ...o, hasta })
+    const r = x.ctx.doPost({ postData: { contents: JSON.stringify({ action, ...yo, ...payload }) } }).getContent()
+    pasos.push({ que, r })
+  }
+  const yo = { resume_token: NUEVO, n: N, lang: 'es', pv: 'pagina-1' }
+  enviada = null
+  pide('pedir el código', 'sendVerificationCode', { stepup: true })
+  const c = hasta.salidas.filter((s) => accionDe(s) === 'sys-public.sendAuthCode').map((s) => JSON.stringify(JSON.parse(s.op.payload).payload).match(/"(\d{6})"/)).filter(Boolean).pop()
+  pide('teclear el código', 'verifyEmail', { stepup: true, code: c ? c[1] : 'ninguno' })
+  pide('ver las cuotas', 'simularCuotas', {})
+  pide('quitar un teléfono', 'retirarDelExpediente', { items: [{ clase: 'TELEFONO', id: N }] })
+  pide('ver las cuotas otra vez', 'simularCuotas', {})
+  pide('avisar a otro tutor', 'avisarATutor', { person_id: HIJO })
+  pide('enviar', 'submitEnrollmentSession', { desired_start_date: '2027-09-01', consents: [{ type: 'gdpr', accepted: true }, { type: 'legal', accepted: true }] })
+  pide('ver en qué punto está', 'getAdmissionState', {})
+  pide('pedir ayuda', 'requestCorrection', { note: 'x' })
+  pide('ver el presupuesto', 'getSubscriptionBudget', {}); pide('ver el reparto', 'getSavedBillingSplits', {})
+  pide('elegir la forma de pago', 'applyPaymentModality', { subscription_id: N, modality_id: SES })
+  pide('repartir el pago', 'saveBillingInfo', { payers: [{ payer_person_id: PERSONA, split_percentage: 100 }] })
+  pide('dar los permisos', 'submitGdprConsents', { consents: [{ code: 'X', accepted: true }] })
+  pide('confirmar la lectura', 'confirmReview', {})
+  pide('empezar la firma', 'initiateSigningSession', {})
+  pide('el enlace de firma', 'resolveSigningToken', { signing_token: FIRMA })
+  enviada = null; hasta.cache.clear()
+  pide('empezar de nuevo', 'abandonSession', {})
+  enviada = null
+  return { ...hasta, pasos }
+}
+
 function afirmaciones (fuente) {
   const fallos = []; let total = 0
   const ok = (c, que) => { total++; if (!c) fallos.push(que) }
@@ -179,7 +241,7 @@ function afirmaciones (fuente) {
   const faltan = ['kmsProxy_', '_wzKmsFetchAll_', '_puertaDeLaAccion_', '_testigoDeLaPuerta_', '_senalDeLaPuerta_', 'sendMagicLink_', 'doGet'].filter((n) => typeof m.ctx[n] !== 'function')
   if (faltan.length) return { ciego: faltan.join(', '), fallos, total }
 
-  ok(JSON.stringify(Object.keys(m.ctx.ACCIONES_POR_LA_PUERTA_).sort()) === JSON.stringify(LAS_DE_LA_PUERTA), 'la lista son las de la portada, las de entrar y las de guardar')
+  ok(JSON.stringify(Object.keys(m.ctx.ACCIONES_POR_LA_PUERTA_).sort()) === JSON.stringify(LAS_DE_LA_PUERTA), 'la lista son las que atiende la puerta, y ninguna de las que necesitan Drive')
 
   // ── APAGADA ──
   for (const a of [...LAS_DE_LA_PUERTA, OTRA]) {
@@ -243,14 +305,14 @@ function afirmaciones (fuente) {
   const paso = recorrido(fuente, {}); const dentro = recorrido(fuente, { props: ON, siempre: cerrada })
   const quieto = (t) => t.replace(/"ms":\d+/g, '"ms":0').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T').replace(/"(calculada_en|ts)":\d+/g, '"$1":0')
   const alKms = (x) => x.salidas.filter((s) => s.url === SIEMPRE || s.url.startsWith(PUERTA))
-  const visto = new Set(alKms(paso).map(accionDe)); const sinVer = LAS_DE_LA_PUERTA.filter((a) => !visto.has(a) && !['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.reponerEnlaceAnterior'].includes(a))
+  const visto = new Set(alKms(paso).map(accionDe)); const sinVer = LAS_DE_LA_PUERTA.filter((a) => !LAS_DEL_6_AL_11.includes(a) && !visto.has(a) && !['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.reponerEnlaceAnterior'].includes(a))
   const malos = paso.pasos.filter((p) => (p.que === 'el repaso' ? p.r !== '{"archivadas":1,"vueltas":2,"error":null}' : JSON.parse(p.r).ok !== true))
   ok(!sinVer.length && paso.codigo && !malos.length, 'el recorrido ejercita de verdad la entrada y los guardados: falta ' + sinVer.join(', ') + malos.map((p) => ' · ' + p.que + ': ' + p.r.slice(0, 160)).join(''))
   paso.pasos.forEach((p, i) => ok(quieto(dentro.pasos[i].r) === quieto(p.r), 'encendida y con la otra dirección cerrada, «' + p.que + '» contesta lo mismo: ' + dentro.pasos[i].r.slice(0, 160)))
   ok(paso.pasos.concat(dentro.pasos).filter((p) => p.que === 'abrir el enlace').every((p) => !p.fueron.length), 'el envío deja el clic listo: abrir el enlace recién pedido no pregunta nada, por ninguno de los dos lados')
   const fuera = [...new Set(dentro.salidas.filter((s) => s.url === SIEMPRE).map(accionDe))]
   ok(!fuera.some((a) => LAS_DE_LA_PUERTA.includes(a)), 'nada de entrar ni de guardar sale por la otra dirección: ' + fuera.join(', '))
-  const cuerpos = (x) => alKms(x).filter((s) => LAS_DE_LA_PUERTA.includes(accionDe(s))).map((s) => { const b = JSON.parse(s.op.payload); const { signature, timestamp, nonce, ...c } = b.payload; if (c.context) delete c.context._traza; return JSON.stringify([b.action, c]) })
+  const cuerpos = (x) => alKms(x).filter((s) => LAS_DE_LA_PUERTA.includes(accionDe(s))).map((s) => { const b = JSON.parse(s.op.payload); const { signature, timestamp, nonce, ...c } = b.payload; if (c.context) delete c.context._traza; return quieto(JSON.stringify([b.action, c])) })
   const [c1, c2] = [cuerpos(paso), cuerpos(dentro)]
   ok(c1.length > 20 && c1.join() === c2.join(), 'a la puerta se le pide exactamente lo mismo, en el mismo orden: ' + (c1.find((c, i) => c !== c2[i]) || '').slice(0, 200))
   ok(dentro.pasos.find((p) => p.que === 'fetchLookups').r.includes('"listas_no_leidas":["idiomas"]'), 'lo que no se pudo leer llega dicho')
@@ -262,6 +324,19 @@ function afirmaciones (fuente) {
   ok(guardados.length === 6 && guardados.every((p) => JSON.parse(p.r).ok === false) && !a3.salidas.some((s) => s.url === SIEMPRE && LAS_DE_LA_PUERTA.includes(accionDe(s))), 'si la puerta no puede guardar, no se dice «guardado» y no se intenta por la otra')
   const dichoDentro = dentro.dichos.join('\n') + a3.dichos.join('\n'); const salio = [['el correo', CORREO], ['el enlace', NUEVO], ['el enlace', VIEJO], ['el código', dentro.codigo], ['el testigo', TESTIGO], ['un nombre', 'Inventada']].filter(([, t]) => dichoDentro.includes(t)).map(([q]) => q)
   ok(dichoDentro.length > 200 && !salio.length, 'nada de eso sale en el registro: ' + salio.join(', '))
+
+  // ── DEL PASO 6 AL FINAL ──
+  const fin = hastaEnviar(fuente, {}); const finDentro = hastaEnviar(fuente, { props: ON, siempre: cerrada })
+  const pedidas = new Set(alKms(fin).map(accionDe))
+  const deEsto = LAS_DEL_6_AL_11.filter((a) => a !== 'enr.comprobarSubidaDeDocumento' && !pedidas.has(a))
+  const noFueron = fin.pasos.filter((p) => JSON.parse(p.r).ok !== true)
+  ok(!deEsto.length && !noFueron.length, 'el recorrido ejercita de verdad los pasos 6 a 11: falta ' + deEsto.join(', ') + noFueron.map((p) => ' · ' + p.que + ': ' + p.r.slice(0, 200)).join(''))
+  fin.pasos.forEach((p, i) => ok(quieto(finDentro.pasos[i].r) === quieto(p.r), 'encendida y con la otra dirección cerrada, «' + p.que + '» contesta lo mismo: ' + finDentro.pasos[i].r.slice(0, 200)))
+  const porLaOtra = [...new Set(finDentro.salidas.filter((s) => s.url === SIEMPRE).map(accionDe))]
+  ok(porLaOtra.every((a) => LAS_DE_DRIVE.includes(a)), 'y por la otra dirección solo sale lo que necesita Drive: ' + porLaOtra.join(', '))
+  ok(cuerpos(fin).join() === cuerpos(finDentro).join(), 'a la puerta se le pide exactamente lo mismo en los pasos 6 a 11')
+  const cae = hastaEnviar(fuente, { props: ON, puerta: (u, op) => (/persistSubmitEnrollments|applyPaymentModality/.test(accionDe({ op })) ? { codigo: 503, texto: '{}' } : atiende(u, op)) })
+  ok(cae.pasos.filter((p) => ['enviar', 'elegir la forma de pago'].includes(p.que)).every((p) => JSON.parse(p.r).ok === false) && !cae.salidas.some((s) => s.url === SIEMPRE && !LAS_DE_DRIVE.includes(accionDe(s))), 'si la puerta no puede enviar, no se dice «enviada» y no se intenta por la otra')
 
   // ── LA SEÑAL ──
   const senal = (x, p = { senal: 'puerta' }) => JSON.parse(x.ctx.doGet({ parameter: p }).getContent())
@@ -311,6 +386,8 @@ try {
       ['todo va a la puerta', cambia('if (!Object.prototype.hasOwnProperty.call(ACCIONES_POR_LA_PUERTA_, action)) return null;', '')],
       ['una acción se cae de la lista', cambia("  'enr.renewApplicationSession':  true,\n", '')],
       ['guardar sale por la otra', cambia("  'enr.savePersons':              true,\n", '')],
+      ['enviar sale por la otra', cambia("  'enr.persistSubmitEnrollments': true,\n", '')],
+      ['lo que necesita Drive va a la puerta', cambia("  'enr.requestCorrection':        true,\n", "  'enr.requestCorrection':        true, 'enr.initiateSigningSession': true,\n")],
       ['ver la solicitud sale por la otra', cambia("  'enr.hydrateApplication':       true,\n", '')],
       ['un guardado que la puerta no pudo hacer se da por bueno', cambia("extra = kmsProxy_('enr.savePersons', {", "extra = ((a, b) => { try { return kmsProxy_(a, b) } catch (e) { return {} } })('enr.savePersons', {")],
       ['a medias se sale por la de siempre', cambia('if (!base && !clave) return null;', 'if (!base || !clave) return null;')],

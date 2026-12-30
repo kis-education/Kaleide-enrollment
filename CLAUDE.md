@@ -85,12 +85,13 @@ copia caliente + enviar. Las cuatro juntas; separarlas es exactamente lo que pro
 (WIZ-ENUM), la verja anti-robot, el cupo por buzón, y **escribir en su propia memoria cuando el KMS
 se lo pide** (por el canal firmado que ya existe — no se abre un tercero).
 
-### La PUERTA PROPIA: qué acciones salen por ella, y se enciende con dos propiedades (`CLI 585` · `CLI 586`)
+### La PUERTA PROPIA: qué acciones salen por ella, y se enciende con dos propiedades (`CLI 585`-`CLI 587`)
 
-Veintitrés acciones hacia el KMS —la portada, entrar (el enlace, el código, ver la solicitud, las listas y el
-cuestionario), guardar los pasos 1 a 5 y el repaso de fondo— pueden salir por un servicio propio, `kms-asistente`, en
-vez de por la dirección de siempre. **Siguen por la de siempre** los papeles, enviar, el dinero, la firma, abandonar y
-pedir ayuda. **UN SOLO SITIO lo decide**, `_puertaDeLaAccion_` (`backend/Code.js`), sobre la lista
+Cuarenta y dos acciones hacia el KMS —la portada, entrar, guardar los pasos 1 a 5, los importes y la forma de pago,
+quitar, avisar a otro tutor, enviar, cerrar, pedir ayuda y el repaso de fondo— pueden salir por un servicio propio,
+`kms-asistente`, en vez de por la dirección de siempre. **Siguen por la de siempre las CUATRO que necesitan Drive**:
+subir un papel, servirlo (`enr.ficheroDelExpediente` · `enr.serveSigningDocument`) e iniciar la firma
+(`enr.initiateSigningSession`). **UN SOLO SITIO lo decide**, `_puertaDeLaAccion_` (`backend/Code.js`), sobre la lista
 `ACCIONES_POR_LA_PUERTA_`, y lo piden **los DOS transportes** (`kmsProxy_` y `_wzKmsFetchAll_`).
 
 - **Entra INERTE:** sin `KMS_PUERTA_URL` y `KMS_PUERTA_SA_KEY` (Script Properties) todo sale byte a byte como
@@ -1514,7 +1515,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `el-catalogo-se-entera-cuando-el-colegio-lo-cambia.mjs` | que una pregunta editada en el KMS llegue a la copia del asistente y que **nadie se quede sin cuestionario**: la copia vieja no se borra hasta que llega la nueva |
 | `la-copia-se-actualiza-al-escribir.mjs` | la **regla 3** de Diego: que una escritura del tutor deje la copia caliente **rehecha con lo que el KMS confirma**, y que jamás se archive como buena una copia con un dato que el KMS no ha confirmado |
 | `el-repaso-no-pregunta-lo-que-ya-sabe.mjs` | que el repaso de fondo **re-caliente la puerta y la identidad con lo que YA tiene guardado, sin viajar al KMS**, y que ahorrar ese viaje no afloje ni un plazo: una copia con la **versión vieja NO se re-calienta** (es lo que conserva el plazo de revocación de 30 min), una ficha que el juez único RECHAZA no deja nada escrito, el índice global **solo admite identificadores** (ni un correo ni su resumen), y ⛔ **sin índice, con el índice ilegible, con el contador vencido o con páginas sin ver se VIAJA** y el comportamiento es el de hoy. **Y que el repaso NO REINTENTE**: con el transporte devolviendo basura hace **UN** intento y sin dormir, mientras el **camino vivo de una familia sigue haciendo TRES** (ahí repetir la petición es lo único que recupera) — se ejecuta el `kmsProxy_` REAL con el transporte doblado, así que tocar el valor por defecto sale ROJO, y un llamante que pida 9 sigue consiguiendo 3 |
-| `el-enlace-sale-por-su-puerta.mjs` | que la portada, entrar y guardar los pasos 1 a 5 salgan por la puerta propia cuando está encendida y contesten lo mismo que siempre, que sin sus propiedades cada petición sea la de siempre y que un fallo se diga sin probar por la otra dirección. Detalle y roturas: cabecera del script |
+| `el-enlace-sale-por-su-puerta.mjs` | que todo lo que hace un tutor, de la portada a enviar y elegir cómo paga, salga por la puerta propia cuando está encendida (salvo lo que necesita Drive) y conteste lo mismo que siempre, que sin sus propiedades cada petición sea la de siempre y que un fallo se diga sin probar por la otra dirección. Detalle y roturas: cabecera del script |
 | `el-enlace-viejo-no-muere-hasta-que-salga-el-nuevo.mjs` | que **una familia nunca se quede sin enlace válido por un correo que no salió**: el envío que sale deja el enlace rotado, el que falla lo deja como estaba (las dos ramas, y los N de un correo multi), y el ack constante de la rama pública no cambia según si el correo salió |
 | `el-segundo-hermano-tambien-firma.mjs` | `CLI 467`: que **la copia rápida del pulso no sea CIEGA al hijo elegido** — esa entrada guarda `signing_context`, que es de UN hijo, y servírsela a otro hermano le enseña al tutor los permisos de uno y los registra a nombre del otro. Afirma, ejecutando `getAdmissionState_` REAL con una caché en memoria: sin selección la clave es **byte a byte** la de hoy (el calentamiento del enlace sigue sirviendo), con selección dos hijos **no comparten entrada**, una forma mala NO entra en la clave (KAL-5 capa 1) y el buzón sigue dentro (②24); un acierto **nunca** devuelve el contexto de otro hijo |
 | `el-aviso-de-salud-sabe-que-tabla-cayo.mjs` | `2026-09-16-la-salud-no-se-recupera`: que el paso de Salud avise de «no se pudo cargar» **solo** si cayó una tabla de salud/NEAE o el lote entero (`person_subreads` a secas), y no si cayó nacionalidad, documentos, idiomas, direcciones o colegios previos; un nombre fino desconocido **avisa** (falla hacia avisar). Importa `frontend/src/lib/cargaDegradada.js` REAL; tres roturas demostradas |
