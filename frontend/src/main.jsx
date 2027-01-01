@@ -7,10 +7,12 @@ import 'bootstrap/dist/css/bootstrap.min.css'
 import './theme.css'
 import App from './App.jsx'
 import { protegerDeLaRueda } from './lib/ruedaEnUnNumero.js'
+import { leerLaComaComoDecimal } from './lib/comaEnUnNumero.js'
 import { limpiarLoPegado } from './lib/textoPegado.js'
 import { aguantarLaTraduccion, decirElIdioma } from './lib/paginaTraducida.js'
 
 protegerDeLaRueda(document)   // v3100 — la rueda del ratón no cambia un número escrito
+leerLaComaComoDecimal(window)   // v3110 — una coma en una casilla de número es el decimal
 limpiarLoPegado(window)   // v3108 — lo pegado llega sin caracteres que no se ven
 aguantarLaTraduccion(window)   // v3102 — traducir la página con el navegador no la rompe
 decirElIdioma(document, i18n)
