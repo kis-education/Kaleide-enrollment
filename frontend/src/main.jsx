@@ -1,13 +1,16 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
-import './i18n'
+import i18n from './i18n'
 import 'bootstrap/dist/css/bootstrap.min.css'
 import './theme.css'
 import App from './App.jsx'
 import { protegerDeLaRueda } from './lib/ruedaEnUnNumero.js'
+import { aguantarLaTraduccion, decirElIdioma } from './lib/paginaTraducida.js'
 
 protegerDeLaRueda(document)   // v3100 — la rueda del ratón no cambia un número escrito
+aguantarLaTraduccion(window)   // v3102 — traducir la página con el navegador no la rompe
+decirElIdioma(document, i18n)
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

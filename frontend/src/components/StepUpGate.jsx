@@ -421,12 +421,12 @@ export default function StepUpGate({
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={6}
             className="form-control"
             style={{ maxWidth: 180, letterSpacing: '0.35em', textAlign: 'center', fontWeight: 700, fontSize: '1.15rem' }}
             placeholder="••••••"
             value={code}
             disabled={!codeSent || verifying}
+            /* ⛔ Sin `maxLength`: recorta lo PEGADO antes de limpiarlo, y «123 456» perdía el 6. */
             onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             onKeyDown={e => { if (e.key === 'Enter') verify(); }}
           />

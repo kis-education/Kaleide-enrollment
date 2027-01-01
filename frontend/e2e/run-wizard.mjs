@@ -7315,10 +7315,134 @@ async function caminoTelefonoQueSeVeSeGuarda(page, base) {
       tras4Telefonos.some(v => v.replace(/\D/g, '').endsWith('600999888')),
       `los teléfonos enviados fueron ${JSON.stringify(tras4Telefonos)}: se mandó el número ANTERIOR — la familia corrige su teléfono, ve el nuevo en pantalla, y el colegio sigue llamando al viejo`)
 
+    // ── (e) PEGADO O AUTORRELLENADO CON SU PREFIJO (v3102) — es como lo guarda un móvil ─────
+    // El asistente le ponía delante el del desplegable («+3434612…») y rechazaba un número bueno.
+    for (let i = 0; i < 8 && (await dondeEstoy(page)) > 1; i++) {
+      const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+      if (!atras) break
+      await atras.click()
+      await page.waitForTimeout(250)
+    }
+    if (!c.afirmar('se vuelve a Personas para pegar un teléfono con prefijo', (await dondeEstoy(page)) === 1,
+      `se quedó en el índice ${await dondeEstoy(page)}`)) return c
+    await desbloquear(page)
+    await page.waitForTimeout(200)
+    for (const [escrito, pais, nacional] of [
+      ['+34 612 345 678', 'ES', '612345678'],
+      ['34612345679', 'ES', '612345679'],
+      ['0034 612 345 670', 'ES', '612345670'],
+      ['+383 44 123 456', 'XK', '44123456'],
+    ]) {
+      if (!c.afirmar(`se puede pegar «${escrito}»`, await escribirTelefonoEn('primera', escrito),
+        'la primera persona no tiene campo de teléfono')) return c
+      const fila = await (await seccion('primera')).evaluate((n) => ({
+        numero: n.querySelector('input[type=tel]').value,
+        pais: n.querySelector('[data-testid^="phone-country-"]').value,
+        error: n.querySelector('input[type=tel]').getAttribute('aria-invalid') === 'true',
+      }))
+      c.afirmar(`«${escrito}» se admite y se reparte entre el país y la casilla`,
+        !fila.error && fila.pais === pais && fila.numero === nacional,
+        `quedó ${JSON.stringify(fila)}: un teléfono correcto pegado con su prefijo se rechaza, o se guarda en otro país`)
+    }
+    ultimoPersons = null
+    const tras5 = await intentarContinuar(1)
+    c.afirmar('con un teléfono pegado con su prefijo el paso avanza', tras5.avanzo,
+      `siguió sin avanzar; el asistente dice: «${tras5.queja}»`)
+    await page.waitForTimeout(LATENCY + 900)
+    const pegados = ((ultimoPersons && ultimoPersons.payload) || [])
+      .flatMap(p => (p.phones || []).map(ph => String(ph.value || ph.phone_number || '')))
+    c.afirmar('y viaja con el prefijo escrito, no con el del desplegable puesto delante',
+      pegados.includes('+38344123456'), `los teléfonos enviados fueron ${JSON.stringify(pegados)}`)
+
     return c
   } finally {
     limpiar()
   }
+}
+
+/** Lo que hace el traductor del navegador: cada texto pasa a ser `<font><font>…` y sigue traduciendo lo que aparezca. */
+async function traducirLaPagina(page) {
+  await page.evaluate(() => {
+    const traducir = () => {
+      const w = document.createTreeWalker(document.getElementById('root'), NodeFilter.SHOW_TEXT)
+      const textos = []
+      while (w.nextNode()) {
+        const t = w.currentNode
+        if (t.data.trim() && !t.parentNode.closest('font, select, textarea, script, style')) textos.push(t)
+      }
+      for (const t of textos) {
+        const fuera = document.createElement('font')
+        const dentro = document.createElement('font')
+        dentro.textContent = t.data
+        fuera.append(dentro)
+        t.parentNode.replaceChild(fuera, t)
+      }
+      window.__traducidos = (window.__traducidos || 0) + textos.length
+    }
+    traducir()
+    new MutationObserver(traducir).observe(document.getElementById('root'), { childList: true, subtree: true })
+  })
+}
+
+/**
+ * CAMINO · LA PÁGINA TRADUCIDA CON EL NAVEGADOR (v3102).
+ *
+ * El traductor de Chrome quita cada texto y pone un `<font>` en su sitio; React sigue teniendo el
+ * texto quitado, y al cambiar de paso el navegador lanzaba: pantalla en blanco con la solicitud a
+ * medias. Aquí se traduce como lo hace él —y se vuelve a traducir lo que aparece— mientras se
+ * recorren los pasos hacia atrás y hacia delante. ⛔ El guion es una imitación: el traductor de
+ * verdad necesita internet y este arnés no sale.
+ */
+async function caminoPaginaTraducida(page, base) {
+  const c = new Camino('la-pagina-traducida')
+  scenario.stage = 'hasta_preguntas'
+  if (!await entrarPorElEnlace(c, page, base)) return c
+  c.afirmar('la página dice en qué idioma está', await page.evaluate(() => document.documentElement.lang) === 'es',
+    'el navegador no sabe en qué idioma está la página y ofrece traducirla desde el que no es')
+  await traducirLaPagina(page)
+  const visto = []
+  const mirar = async (donde) => {
+    await page.waitForTimeout(250)
+    const p = await page.evaluate(sondaPantalla)
+    visto.push(p.pasoActivo)
+    c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, p.pasos + p.campos)
+    return c.afirmar(`con la página traducida, ${donde} sigue en pie`, !p.errorFatal && p.pasos > 0,
+      'la pantalla se rompió: quien traduce el asistente se queda con la página en blanco y la solicitud a medias')
+  }
+  if (!await mirar('el paso donde se entra')) return c
+  for (let i = 0; i < 8 && (await dondeEstoy(page)) > 1; i++) {
+    const atras = await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')
+    if (!atras) break
+    await atras.click()
+    if (!await mirar('el paso anterior')) return c
+  }
+  await desbloquear(page)
+  if (!await mirar('Personas al desbloquearse')) return c
+  // Lo que aparece y desaparece DENTRO de un paso: una fila de teléfono, con su error.
+  for (const b of await page.$$('button.add-btn')) {
+    if (/tel[eé]fono|phone/i.test(await b.evaluate(n => n.textContent || ''))) { await b.click(); break }
+  }
+  const tel = (await page.$$('input[type=tel]')).pop()
+  if (!c.afirmar('hay una casilla de teléfono que tocar', !!tel, 'no se encontró: lo que sigue mediría el aire')) return c
+  for (const v of ['123', '612345678', '12']) {
+    await tel.fill(v)
+    await page.keyboard.press('Tab')
+    if (!await mirar('Personas al poner y quitar un aviso')) return c
+  }
+  await tel.fill('612345678')
+  await contestarMonoparentalSiHaceFalta(page)
+  for (let i = 0; i < 3; i++) {
+    const sig = await page.$(BTN_SIGUIENTE)
+    if (!sig) break
+    await sig.click()
+    if (!await mirar('el paso siguiente')) return c
+  }
+  const n = await page.evaluate(() => window.__traducidos)
+  c.afirmar('ANCLA · se tradujo de verdad y se recorrieron varios pasos', n > 100 && new Set(visto).size >= 3,
+    `textos traducidos=${n}, pasos vistos=${JSON.stringify(visto)}: no se habría medido nada`)
+  c.evidencia.llamadas = 1
+  await page.waitForTimeout(LATENCY + 900)
+  return c
 }
 
 /**
@@ -10015,6 +10139,13 @@ async function caminoCodigoSinCongelar(page, base) {
     await page.waitForFunction(
       () => !!document.querySelector('[data-testid="stepup-enviado"]'), null, { timeout: 2500 }).catch(() => {})
 
+    // v3102 — PEGADO con un espacio, como lo copia quien lo lee «123 456»: un tope de seis
+    // caracteres lo recortaba antes de limpiarlo y el código llegaba sin su última cifra.
+    await page.focus('input[autocomplete="one-time-code"]')
+    await page.keyboard.insertText('123 456')
+    const pegado = await page.$eval('input[autocomplete="one-time-code"]', el => el.value)
+    c.afirmar('un código pegado con un espacio entra entero', pegado === '123456',
+      `en la casilla quedó «${pegado}»: la familia pega el código bueno y se le dice que no vale`)
     await page.fill('input[autocomplete="one-time-code"]', '123456')
     const pulsado = await page.evaluate(() => {
       const b = [...document.querySelectorAll('button.btn-primary-kis')].find(x => !x.disabled)
@@ -13587,6 +13718,19 @@ async function caminoRepartoPorHijoNoSePisa(page, base) {
     c.afirmar('(6) el presupuesto que no llegó se puede volver a pedir, también con el paso bloqueado',
       vivo && !!(await page.$('[data-testid="paso8-desglose"]')) && !(await page.$(PRES + ' [data-e2e="listas-no-cargadas"]')),
       `botón vivo=${vivo} desglose=${!!(await page.$('[data-testid="paso8-desglose"]'))}`)
+
+    // ── FASE D · y con la página TRADUCIDA por el navegador, el porcentaje que se lee es el que se manda (v3102)
+    await desbloquear()
+    await traducirLaPagina(page)
+    const iguales = page.locator('button', { hasText: /^50 \/ 50$/ }).first()
+    const leidos = () => page.$eval('input[type="range"]', n => (n.parentElement.innerText.match(/\d+\s*%/g) || []).join(' '))
+    const previo = await leidos()
+    await iguales.click()
+    await page.waitForTimeout(400)
+    const [puesto] = await valores()
+    c.afirmar('(7) con la página traducida, mover el reparto cambia el porcentaje que se LEE',
+      previo !== '50% 50%' && puesto === 50 && (await leidos()) === '50% 50%',
+      `antes se leía «${previo}», el deslizador vale ${puesto} y ahora se lee «${await leidos()}»: el tutor acordaría un reparto y vería otro`)
   } finally {
     scenario.repartoPorHijo = false
     scenario.repartoIlegible = false
@@ -14309,6 +14453,7 @@ const CAMINOS = [
   { nombre: 'declaraciones-tutor-unico', fn: caminoDeclaracionesTutorUnico, minLlamadas: 1, minElementos: 2 },
   { nombre: 'familia-monoparental-explicita', fn: caminoFamiliaMonoparentalExplicita, minLlamadas: 1, minElementos: 2 },
   // Cola 18.bis.21 — lo que se ve en pantalla y lo que se guarda dejan de diferir.
+  { nombre: 'la-pagina-traducida', fn: caminoPaginaTraducida, minLlamadas: 1, minElementos: 11 },
   { nombre: 'telefono-que-se-ve-se-guarda', fn: caminoTelefonoQueSeVeSeGuarda, minLlamadas: 1, minElementos: 11 },
   // Cola 18.bis — el aviso rojo de guardado deja de mentir: se apaga cuando el dato ya
   // está guardado, y la familia puede cerrarlo sin que eso finja que se guardó.

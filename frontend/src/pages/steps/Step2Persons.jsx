@@ -242,10 +242,21 @@ function resolvePhoneValidation(rawInput, phoneCountry, countryISO, paises = COU
 function evaluarTelefonoEscrito(escrito, pais, countryISO, paises = COUNTRIES) {
   const national = String(escrito || '').trim();
   const selDial  = paisesConPrefijo_(paises).find(c => c.value === pais)?.dial || '';
-  const candidate = national
-    ? (selDial ? '+' + selDial + national.replace(/\D/g, '') : national)
-    : '';
-  return { national, candidate, res: resolvePhoneValidation(candidate, pais, countryISO, paises) };
+  // v3102 — lo pegado o autorrellenado viene a menudo con SU prefijo («+34 612…», «0034 612…»):
+  // ponerle delante el del desplegable daba «+3434612…» y el número bueno se rechazaba. Con `+` o
+  // `00` manda el prefijo escrito; sin él se compone con el país elegido y, si eso no es un
+  // teléfono pero los dígitos ya empiezan por ese prefijo, se prueba tal cual.
+  const digitos = national.replace(/\D/g, '');
+  const juzgar = (c) => resolvePhoneValidation(c, pais, countryISO, paises);
+  if (/^(\+|00)/.test(national)) {
+    return { national, conPrefijo: true, res: juzgar('+' + (national[0] === '0' ? digitos.slice(2) : digitos)) };
+  }
+  const res = juzgar(national && selDial ? '+' + selDial + digitos : national);
+  if (!res.valid && selDial && digitos.startsWith(selDial)) {
+    const entero = juzgar('+' + digitos);
+    if (entero.valid) return { national, conPrefijo: true, res: entero };
+  }
+  return { national, conPrefijo: false, res };
 }
 
 /**
@@ -305,7 +316,7 @@ function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = []
   // (número nacional del input) → +<dial><national>; sin dial cae al país de la dirección.
   // La normalización/validación E.164 + set cerrado DL-E40 las sigue haciendo validatePhone
   // (vía resolvePhoneValidation) — phone.js NO se toca. El input NUNCA contiene el dial.
-  const { national, res } = evaluarTelefonoEscrito(nationalNumber, phoneCountry, countryISO, paises);
+  const { national, conPrefijo, res } = evaluarTelefonoEscrito(nationalNumber, phoneCountry, countryISO, paises);
   const showError = touched && national && !res.valid;
   const errKey = res.needCountry  ? 'step2.phone.country_needed'
                : res.notInSet     ? 'step2.phone.unsupported_country'
@@ -328,6 +339,20 @@ function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = []
 
   const handleBlur = () => {
     setTouched(true);
+    // v3102 — lo escrito traía su prefijo: se reparte entre el desplegable y la casilla, que es
+    // como se verá al volver. Si el prefijo es el del país elegido, el país no se toca (varios
+    // comparten el mismo: +1, +7).
+    if (conPrefijo && res.valid && res.e164) {
+      const digitos = res.e164.slice(1);
+      const dialDe = (c) => paisesConPrefijo_(paises).find(p => p.value === c)?.dial || '';
+      const suyo = dialDe(phoneCountry);
+      const pais = suyo && digitos.startsWith(suyo) ? phoneCountry : detectCountryByDial(digitos, paises);
+      const nacional = digitos.slice(dialDe(pais).length);
+      setPhoneCountry(pais);
+      setNationalNumber(nacional);
+      update({ phone_number: res.e164, _escrito: nacional, _pais: pais });
+      return;
+    }
     // Input vacío → persistir vacío; NUNCA re-inyectar el dial.
     if (!national) {
       if (phone.phone_number) update({ phone_number: '' });

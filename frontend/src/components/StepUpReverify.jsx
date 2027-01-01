@@ -156,11 +156,11 @@ export default function StepUpReverify({ onVerified, tokenPayload = {}, prompt, 
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={6}
             className="form-control"
             style={{ maxWidth: 140, letterSpacing: '0.3em', textAlign: 'center', fontWeight: 700 }}
             placeholder="••••••"
             value={code}
+            /* ⛔ Sin `maxLength`: recorta lo PEGADO antes de limpiarlo, y «123 456» perdía el 6. */
             onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             onKeyDown={e => { if (e.key === 'Enter') verify(); }}
           />
