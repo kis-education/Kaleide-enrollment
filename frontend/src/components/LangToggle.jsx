@@ -5,7 +5,7 @@ export default function LangToggle() {
 
   const set = (lang) => {
     i18n.changeLanguage(lang);
-    localStorage.setItem('kis_lang', lang);
+    try { localStorage.setItem('kis_lang', lang); } catch { /* lleno: no se recuerda */ }
   };
 
   return (

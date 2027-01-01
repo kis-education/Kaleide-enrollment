@@ -1,3 +1,4 @@
+import './lib/almacenDeLaPagina.js'   // v3106 — ⛔ el PRIMERO: con el almacenamiento bloqueado, lo demás no arranca
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
