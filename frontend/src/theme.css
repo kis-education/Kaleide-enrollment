@@ -688,3 +688,13 @@ body {
     padding: 4px 12px;
   }
 }
+
+/* ★ EN UN iPHONE, PULSAR UNA CASILLA NO AGRANDA LA PANTALLA (drenaje `:08` v3132). Safari se acerca solo
+   cuando la letra de la casilla mide menos de 16 px, y NO vuelve: quien escribe se queda viendo un trozo
+   de la página. ⛔ 16 px es el umbral de Safari, no un gusto: ni `rem` ni menos. Con `!important` porque
+   alguna casilla pone su tamaño en línea. Se exceptúa la del código de un solo uso, que ya es mayor. Se
+   aplica solo en un aparato de mano. ⛔ No se arregla con `maximum-scale=1`: en Android le quitaría
+   a la gente el poder agrandar la página con los dedos. */
+@media (pointer: coarse) and (hover: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([autocomplete="one-time-code"]), select, textarea { font-size: 16px !important; }
+}
