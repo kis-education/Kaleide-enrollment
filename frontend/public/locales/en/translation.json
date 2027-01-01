@@ -696,5 +696,7 @@
   },
   "signing.selector.title": "You have {{n}} enrolments to complete. Choose which one to attend to:",
   "signing.selector.falta": "Still to complete on this screen: {{name}}.",
-  "signing.selector.todos_listos": "All children are done on this screen."
+  "signing.selector.todos_listos": "All children are done on this screen.",
+  "wizard.no_cabe_one": "What you pasted does not fit in full: there is room for {{tope}} characters and 1 was left out. Please check the end of the text.",
+  "wizard.no_cabe_other": "What you pasted does not fit in full: there is room for {{tope}} characters and {{count}} were left out. Please check the end of the text."
 }

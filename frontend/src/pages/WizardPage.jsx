@@ -16,6 +16,7 @@ import StepUpGate from '../components/StepUpGate';
 import AvisoDeVentana from '../components/AvisoDeVentana';
 import AvisoGuardadosQueNoLlegaron from '../components/AvisoGuardadosQueNoLlegaron';
 import { Toast, useToast } from '../components/Toast';
+import { vigilarLoQueNoCabe } from '../lib/loQueNoCabe';
 import { pedirConfirmacion } from '../components/ConfirmDialog';
 import { hayMasDeUnTutor } from '../lib/tutoresDeLaSolicitud';
 
@@ -76,6 +77,8 @@ export default function WizardPage() {
     setCatalogoRevision,   // 2026-09-23 — el colegio cambió una pregunta: el paso 5 vuelve a pedir
   } = useWizard();
   const { message: toastMsg, showToast } = useToast();
+  // Lo que se pega en una casilla con tope y no cabe se dice, en cualquier paso.
+  useEffect(() => vigilarLoQueNoCabe(window, (count, tope) => showToast(t('wizard.no_cabe', { count, tope }), 12000)), [t]);
   const [saving,            setSaving]            = useState(false);
   const [sendingMagicLink,  setSendingMagicLink]  = useState(false);
   const [rehydrating,       setRehydrating]       = useState(false);
