@@ -31,6 +31,58 @@
            (header en proxy/CDN). object-src 'none' + base-uri 'self' + form-action 'self' SÍ aplican en meta. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: https://raw.githubusercontent.com https://www.gstatic.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://www.google.com/recaptcha/; frame-src 'self' blob: https://www.google.com/recaptcha/ https://drive.google.com; base-uri 'self'; form-action 'self'; object-src 'none'" />
 
+    <!-- v3130 — LA PÁGINA QUE QUEDÓ VIEJA. El navegador guarda esta página hasta diez minutos y cada
+         publicación le cambia el nombre al programa que pide: quien la tenía guardada pedía uno que ya
+         no está y se quedaba en BLANCO. Si el programa no llega, se pide la página sin lo guardado y,
+         si ya nombra otro, se recarga; si no, se dice. ⛔ Va ANTES que el programa y sin depender de
+         él. ⛔ El enlace (KAL-7) no se toca ni sale: el programa no llegó a arrancar, así que sigue en la
+         barra, y la parte tras el # no viaja en ninguna petición. -->
+    <script>
+      (function () {
+        function decirlo() {
+          var raiz = document.getElementById('root')
+          if (!raiz) { document.addEventListener('DOMContentLoaded', decirlo); return }
+          if (raiz.firstChild) return
+          var caja = document.createElement('div')
+          caja.setAttribute('role', 'alert')
+          caja.style.cssText = 'max-width:30rem;margin:15vh auto 0;padding:1.5rem;text-align:center;font-family:system-ui,sans-serif;line-height:1.5'
+          caja.appendChild(document.createElement('p')).textContent = 'No se ha podido cargar la página. Comprueba tu conexión y vuelve a intentarlo.'
+          caja.appendChild(document.createElement('p')).textContent = 'The page could not be loaded. Check your connection and try again.'
+          var boton = caja.appendChild(document.createElement('button'))
+          boton.type = 'button'
+          boton.textContent = 'Volver a intentarlo / Try again'
+          boton.style.cssText = 'font:inherit;padding:.7rem 1.2rem;min-height:44px;cursor:pointer'
+          boton.onclick = function () { location.reload() }
+          raiz.appendChild(caja)
+        }
+        // Una recarga por minuto como mucho: si la red sirve a ratos la página vieja, no da vueltas.
+        function yaSeRecargo() {
+          var estado = history.state || {}
+          if (Date.now() - (estado.recargaPorVieja || 0) < 60000) return true
+          var nuevo = {}
+          for (var k in estado) nuevo[k] = estado[k]
+          nuevo.recargaPorVieja = Date.now()
+          history.replaceState(nuevo, '')
+          return false
+        }
+        var atendido = false
+        window.addEventListener('error', function (e) {
+          var s = e.target
+          if (atendido || !s || s.tagName !== 'SCRIPT' || s.type !== 'module') return
+          atendido = true
+          var nombre = String(s.src).split('/').pop()
+          fetch(location.href.split('#')[0], { cache: 'reload' })
+            .then(function (r) { return r.ok ? r.text() : '' })
+            .then(function (html) {
+              var hayOtra = html.indexOf('type="module"') !== -1 && html.indexOf(nombre) === -1
+              if (hayOtra && !yaSeRecargo()) location.reload()
+              else decirlo()
+            })
+            .catch(decirlo)
+        }, true)
+      })()
+    </script>
+
     <title>Kaleide International School — Admissions</title>
     <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png" />
     <!-- Google Fonts CSS es User-Agent-specific (Google sirve CSS distinto por request);

@@ -7467,6 +7467,58 @@ async function caminoPaginaTraducida(page, base) {
 }
 
 /**
+ * CAMINO · LA PÁGINA QUE QUEDÓ VIEJA (v3130).
+ *
+ * El navegador guarda la página hasta diez minutos y cada publicación le cambia el nombre al programa
+ * que pide. Aquí la primera vez se sirve una que nombra uno que ya no está (404, como en GitHub
+ * Pages): tiene que acabar entrando por el MISMO enlace, sin que nadie recargue. Y si el que falta es
+ * el de la versión de ahora, lo dice en vez de quedarse en blanco.
+ */
+async function caminoPaginaVieja(page, base) {
+  const c = new Camino('la-pagina-vieja-no-se-queda-en-blanco')
+  scenario.stage = 'hasta_preguntas'
+  const PROGRAMA = /\/assets\/index-[^/"]+\.js/
+  let siempreVieja = false
+  let servidas = 0
+  const pagina = async (r) => {
+    const esNavegacion = r.request().resourceType() === 'document'
+    if (!esNavegacion || (servidas > 0 && !siempreVieja)) return r.continue()
+    servidas++
+    const res = await r.fetch()
+    const html = (await res.text()).replace(PROGRAMA, '/assets/index-YANOESTA.js')
+    return r.fulfill({ response: res, body: html })
+  }
+  const falta = (r) => r.fulfill({ status: 404, contentType: 'text/html', body: 'no está' })
+  await page.route((u) => u.pathname === '/', pagina)
+  await page.route('**/assets/index-YANOESTA.js', falta)
+  let cargas = 0
+  const contar = () => { cargas++ }
+  page.on('domcontentloaded', contar)
+
+  const dentro = await entrarPorElEnlace(c, page, base)
+  c.afirmar('ANCLA · se sirvió la página vieja y se recargó una vez', servidas === 1 && cargas >= 2,
+    `páginas viejas servidas=${servidas}, cargas=${cargas}: no se habría medido nada`)
+  if (!c.afirmar('con la página vieja guardada se entra igual por el enlace', !!dentro,
+    'el tutor se queda con la pantalla en blanco hasta diez minutos después de cada publicación')) return c
+  await page.waitForTimeout(LATENCY + 900)
+  const p = await page.evaluate(sondaPantalla)
+  c.evidencia.elementos = p.pasos + p.campos
+
+  // Y cuando recargar no lo arregla: se dice, con su botón, y sin dar vueltas.
+  siempreVieja = true
+  cargas = 0
+  await page.goto(`${base}/?e2e=${++_cargaPortada}#/`, { waitUntil: 'domcontentloaded', timeout: 30000 })
+  const cartel = await page.waitForSelector('#root [role=alert] button', { timeout: 8000 }).catch(() => null)
+  await page.waitForTimeout(1500)
+  c.afirmar('si no se puede arreglar, lo dice y ofrece volver a intentarlo', !!cartel, 'pantalla en blanco sin una palabra')
+  c.afirmar('no se queda recargando', cargas <= 2, `la página se cargó ${cargas} veces seguidas`)
+  page.off('domcontentloaded', contar)
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  c.evidencia.llamadas = 1
+  return c
+}
+
+/**
  * CAMINO · «los idiomas que habla cada persona» (①45 + ①82 + ①87).
  *
  * Diego, 2026-08-16: «El wizard debería recoger el idioma o idiomas hablados por la
@@ -14475,6 +14527,7 @@ const CAMINOS = [
   { nombre: 'familia-monoparental-explicita', fn: caminoFamiliaMonoparentalExplicita, minLlamadas: 1, minElementos: 2 },
   // Cola 18.bis.21 — lo que se ve en pantalla y lo que se guarda dejan de diferir.
   { nombre: 'la-pagina-traducida', fn: caminoPaginaTraducida, minLlamadas: 1, minElementos: 11 },
+  { nombre: 'la-pagina-vieja-no-se-queda-en-blanco', fn: caminoPaginaVieja, minLlamadas: 1, minElementos: 11 },
   { nombre: 'telefono-que-se-ve-se-guarda', fn: caminoTelefonoQueSeVeSeGuarda, minLlamadas: 1, minElementos: 11 },
   // Cola 18.bis — el aviso rojo de guardado deja de mentir: se apaga cuando el dato ya
   // está guardado, y la familia puede cerrarlo sin que eso finja que se guardó.
