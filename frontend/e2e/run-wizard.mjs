@@ -11659,6 +11659,10 @@ async function caminoVentanaPorInactividad(page, base) {
     // acredita que el aislamiento ocurrió: si no llega, el camino cae.
     c.esperarErrorConsola(/gasCall hydrateSession: server returned ok=false/,
       'la re-hidratación que el pulso encadena se rechaza a propósito para aislar QUIÉN aplica el modo de cierre')
+    // El cierre llega ya en la etapa BARATA del pulso, ANTES de que salga esa re-hidratación: si se
+    // repusiera el escenario al ver (20), saldría con éxito y el rechazo declarado no ocurriría nunca.
+    const rechazada = page.waitForEvent('console', {
+      predicate: m => /gasCall hydrateSession: server returned ok=false/.test(m.text()), timeout: 30000 }).catch(() => null)
     scenario.hidratacionRechazada = 'KMS_NOT_CONFIGURED'
     scenario.liveVersion = 11         // el KMS bumpa la versión ⇒ el pulso pide el DETALLE
     await latirLaVentana(page)
@@ -11672,6 +11676,7 @@ async function caminoVentanaPorInactividad(page, base) {
     c.afirmar('(20) una respuesta con `step_up_cierre: TECHO` llegada POR EL PULSO retira el botón',
       !!trasElPulso && trasElPulso.haySigo === false,
       `tras el latido el aviso estaba ${JSON.stringify(trasElPulso)}: el pulso está tirando el \`step_up_cierre\` que el servidor ya le manda, así que el cartel sigue ofreciendo quedarse cuando el techo ya lo ha vaciado de sentido`)
+    await rechazada
     scenario.hidratacionRechazada = null
     scenario.refrescoDemoraMs = 0
     scenario.liveVersion = 1
@@ -13149,7 +13154,12 @@ async function caminoVolverAtrasNoPierde(page, base) {
     await pais.selectOption(nuevoPais)
     const tipoDoc = page.locator(`select[data-testid="id-type-${quien}"]`)
     await tipoDoc.selectOption((await valores(tipoDoc))[0])
-    await tipoDoc.locator('xpath=../following-sibling::div[1]//input').fill('E2E-0001')
+    const numeroDoc = tipoDoc.locator('xpath=../following-sibling::div[1]//input')
+    const aviso = page.locator('[data-testid="documento-no-cuadra"]')
+    await numeroDoc.fill('12345678A')
+    c.afirmar('personas · un DNI cuya letra no cuadra lo dice', await aviso.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'no sale el aviso')
+    await numeroDoc.fill('E2E-0001')
+    c.afirmar('personas · y el aviso se va al corregirlo', await aviso.count() === 0, 'el aviso sigue')
     await page.locator('input[type="tel"]').first().fill('612345678')   // sin salir del campo
     const nacio = page.locator(`[data-testid="nacimiento-${quien}"]`)
     const fechaBuena = await nacio.inputValue()

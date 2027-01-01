@@ -18,6 +18,7 @@ import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor } from '../../api';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
+import AvisoDelDocumento from '../../components/AvisoDelDocumento';
 import { translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 
 const EMAIL_TYPES = ['personal', 'work', 'emergency'];
@@ -819,6 +820,7 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
           <label className="form-label">{t('field.id_number')}</label>
           {/* DL-E39 ENMIENDA (gate de entrada): nº de identidad visible — PII protegida por el gate de entrada. */}
           <input className="form-control" value={person.id_number} onChange={e => u('id_number', e.target.value)} />
+          <AvisoDelDocumento numero={person.id_number} />
         </div>
         {/* ①45 — IDIOMAS HABLADOS (opcional, varios). Diego 2026-08-16: «El wizard debería
             recoger el idioma o idiomas hablados por la familia como dato opcional.»

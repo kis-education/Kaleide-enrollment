@@ -251,6 +251,7 @@
   "field.languages_unavailable": "The language options could not be loaded. You can continue without filling it in and complete it later.",
   "field.id_type": "ID type",
   "field.id_number": "ID number",
+  "field.id_number_check": "Check the number: if it is a Spanish DNI or NIE, its letter does not match or a digit is missing or extra.",
   "field.profession": "Profession",
   "field.employer": "Employer",
   "field.address_line_1": "Address line 1",

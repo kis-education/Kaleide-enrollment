@@ -251,6 +251,7 @@
   "field.languages_unavailable": "No se han podido cargar las opciones de idioma. Puedes continuar sin rellenarlo y completarlo más adelante.",
   "field.id_type": "Tipo de documento",
   "field.id_number": "Número de documento",
+  "field.id_number_check": "Revisa el número: si es un DNI o un NIE español, no cuadra con su letra o le falta o le sobra alguna cifra.",
   "field.profession": "Profesión",
   "field.employer": "Empresa / Empleador",
   "field.address_line_1": "Dirección (línea 1)",
