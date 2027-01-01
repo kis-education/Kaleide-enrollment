@@ -3461,6 +3461,27 @@ async function caminoImagenSeComprime(page, base) {
     Math.abs(bytesInmutable - bytesOriginal2) <= 3,
     `se eligió una foto de ${bytesOriginal2} bytes y viajaron ${bytesInmutable}: un documento con valor probatorio recomprimido deja de ser el que se firmó (DL-R19)`)
 
+  // ── (3) LA FOTO DE UN MÓVIL MODERNO PASA DE 10 MB ⇒ se reduce y se sube; de un tipo inmutable, se dice ──
+  // El peso se pone detrás del JPEG de verdad: el navegador la abre igual y el selector ve 12 MB de más.
+  const grande = { name: 'foto-50mpx.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([fotoBuffer, Buffer.alloc(12 * 1024 * 1024)]) }
+  const elegirGrande = async () => { const es = await page.$$('.doc-attachment input[type="file"]'); await es[es.length - 1].setInputFiles(grande) }
+  if (!await abrirPanel(2)) { c.fallos.push('no se pudo abrir un tercer panel de archivo'); return c }
+  if (!c.afirmar('el tipo inmutable queda elegido en el tercer panel', await elegirTipo('CUSTODY_ORDER'), 'la elección del tipo no prendió')) return c
+  await elegirGrande()
+  await page.waitForTimeout(1500)
+  c.afirmar('una foto de más de 10 MB de un tipo INMUTABLE se rechaza, no se retoca',
+    llamadas('uploadDocument').length === 2 && (await page.locator('.doc-attachment').last().locator('.upload-status.error').count()) === 1,
+    `salieron ${llamadas('uploadDocument').length} subidas (se esperaban 2) o no se dijo nada`)
+  if (!c.afirmar('y se puede decir que es un papel corriente', await elegirTipo('APPLICATION_DOCUMENTATION'), 'la elección del tipo no prendió')) return c
+  await elegirGrande()
+  for (let i = 0; i < 60 && llamadas('uploadDocument').length < 3; i++) await page.waitForTimeout(500)
+  const subidas3 = llamadas('uploadDocument')
+  c.evidencia.llamadas = subidas3.length
+  c.afirmar('la foto de más de 10 MB se reduce y se SUBE en vez de rechazarse',
+    subidas3.length === 3 && bytesDeLaSubida(subidas3[2]) > 0 && bytesDeLaSubida(subidas3[2]) < 10 * 1024 * 1024,
+    `se eligieron ${grande.buffer.length} bytes; salieron ${subidas3.length} subidas y la última lleva ${bytesDeLaSubida(subidas3[subidas3.length - 1])}`)
+  try { await page.waitForSelector('.doc-attachment .upload-status.success', { timeout: LATENCY + 20000 }) } catch { /* ya afirmado */ }
+
   return c
 }
 

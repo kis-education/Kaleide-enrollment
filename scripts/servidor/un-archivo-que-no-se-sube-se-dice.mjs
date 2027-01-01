@@ -32,6 +32,9 @@ const CASOS = [
   ['un Word', f('a.docx', 'application/msword'), {}, 'error.file_type'], ['un HEIC', f('a.heic', 'image/heic'), {}, 'error.file_type'],
   ['sin tipo ni terminación', f('a', ''), {}, 'error.file_type'], ['un disfrazado', f('a.pdf', 'text/html'), {}, 'error.file_type'],
   ['10 MB justos', f('a.pdf', 'application/pdf', 10 * MB), {}, ''], ['uno más', f('a.pdf', 'application/pdf', 10 * MB + 1), {}, 'error.file_too_large'],
+  ['una foto de 18 MB que se puede reducir', f('a.jpg', 'image/jpeg', 18 * MB), { sePuedeReducir: true }, ''],
+  ['la misma sin decir qué es', f('a.jpg', 'image/jpeg', 18 * MB), { sePuedeReducir: true, faltaElTipo: true }, 'doc.type_required'],
+  ['una de 18 MB que no se puede reducir', f('a.jpg', 'image/jpeg', 18 * MB), { sePuedeReducir: false }, 'error.file_too_large'],
   ['vacío', f('a.pdf', 'application/pdf', 0), {}, 'error.file_empty'],
   ['sin decir qué es', f('a.pdf', 'application/pdf'), { faltaElTipo: true }, 'doc.type_required'],
   ['dos a la vez', f('a.pdf', 'application/pdf'), { cuantos: 2 }, 'error.file_one_at_a_time'],
@@ -50,7 +53,9 @@ const EN_LA_PANTALLA = [
   ['vuelve a pintarse el mensaje del servidor', 'setErr(t(porQueNoSeSubio(e)));'],
   ['el aviso vuelve a depender del estado', "{err && status !== 'uploading' && ("],
   ['la casilla deja de vaciarse', "e.target.value = ''; handleFile(f);"],
-  ['el paso deja de preguntarlo', 'porQueNoSeSube(file, { cuantos, faltaElTipo: eligeTipo && !row.rec_type_code })'],
+  ['el paso deja de preguntarlo', 'porQueNoSeSube(file, { cuantos, faltaElTipo, sePuedeReducir })'],
+  ['la foto de un móvil se rechaza sin intentar reducirla', 'const sePuedeReducir = cabeOSePuedeReducir(file, TOPE_DEL_ARCHIVO,'],
+  ['se manda lo que ni reducido cabe', "if (opt.archivo.size > TOPE_DEL_ARCHIVO) throw Object.assign(new Error('demasiado grande'), { code: 'FILE_TOO_LARGE' });"],
   ['sin contenido conserva la marca', "if (e?.code === 'DOCUMENTO_SIN_CONTENIDO') marcaDeEsteArchivo.current = '';"],
   ['subir un archivo vuelve a pintar dos filas', 'r.id === rowId ? { ...r, upload_token: info.token } : r'],
   ['la fila que falló fuera del paso calla', 'row.en_vuelo && !row.file_id && !sigueSubiendo'],
@@ -69,6 +74,7 @@ async function medir(lib, paso, textos = TEXTOS) {
 }
 const ROTURAS = [
   ['el tope sube', LIB.replace('10 * 1024', '20 * 1024'), PASO],
+  ['la foto que se puede reducir se rechaza', LIB.replace(' && !sePuedeReducir', ''), PASO],
   ['no se mira el tipo', LIB.replace("return TIPOS.includes(tipo)", 'return true'), PASO],
   ['un vacío pasa', LIB.replace('if (!archivo.size)', 'if (false)'), PASO],
   ['dos a la vez pasan', LIB.replace('cuantos > 1', 'false'), PASO],

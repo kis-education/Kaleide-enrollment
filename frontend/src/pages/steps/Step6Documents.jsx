@@ -11,8 +11,8 @@ import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import { confirmarYQuitar } from '../../lib/quitar';
 import { formaDeDocumentosDelPaso_ } from './documentShape';  // 0º.tricies.quindecies: forma canónica de un documento (un solo sitio)
-import { porQueNoSeSube, porQueNoSeSubio } from '../../lib/archivoQueSeSube';  // por qué un archivo no se puede subir (un solo sitio)
-import { comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 · DL-R19: un solo sitio decide si se recomprime
+import { TOPE_DEL_ARCHIVO, porQueNoSeSube, porQueNoSeSubio } from '../../lib/archivoQueSeSube';  // por qué un archivo no se puede subir (un solo sitio)
+import { cabeOSePuedeReducir, comprimirImagen } from '../../lib/comprimirImagen';  // ①27 pieza 9 · DL-R19: un solo sitio decide si se recomprime
 
 // WIZARD-DOCS (2026-06-13): adjuntador GENÉRICO opcional.
 // Diego: "Hay una serie de casos tasados para subir archivos (DNI, etc.) pero no
@@ -199,6 +199,8 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
       } else if (opt.motivo !== 'formato-no-recomprimible' && opt.motivo !== 'por-debajo-del-suelo') {
         log.info('Step6: la imagen se sube sin comprimir', { motivo: opt.motivo });
       }
+      // No se pudo reducir lo bastante (o el navegador no supo abrirla): se dice, no se manda.
+      if (opt.archivo.size > TOPE_DEL_ARCHIVO) throw Object.assign(new Error('demasiado grande'), { code: 'FILE_TOO_LARGE' });
       const base64 = await fileToBase64(opt.archivo);
       const data   = await gasCall('uploadDocument', {
         resume_token:        resumeToken, // KAL-4: required for IDOR defense
@@ -275,7 +277,10 @@ function GenericAttachment({ row, personas, tiposDeDocumento, enrollmentGroupId,
   // se veían nunca, así que la familia elegía su archivo y no pasaba nada.
   const handleFile = (file, cuantos = 1) => {
     if (!file) return;
-    const porQueNo = porQueNoSeSube(file, { cuantos, faltaElTipo: eligeTipo && !row.rec_type_code });
+    const faltaElTipo = eligeTipo && !row.rec_type_code;
+    // Sin tipo elegido no se sabe si se puede reducir: se pide el tipo antes que llamarla grande.
+    const sePuedeReducir = cabeOSePuedeReducir(file, TOPE_DEL_ARCHIVO, faltaElTipo ? { is_immutable: false } : tipoDeclaradoDeLaFila());
+    const porQueNo = porQueNoSeSube(file, { cuantos, faltaElTipo, sePuedeReducir });
     if (porQueNo) { setErr(t(porQueNo)); return; }
     // ⛔ OTRO archivo ⇒ MARCA NUEVA. Reutilizarla haría que el servidor devolviera el fichero
     // anterior y la familia creería haber subido el nuevo. El reintento del MISMO archivo

@@ -1131,7 +1131,9 @@ necesita el identificador que estampa el paso de personas).
   barandilla del OCR de DL-R19/DL-R18 en números) · **solo JPEG y WebP, re-codificados en sí mismos**
   (PNG no: cambiarlo a JPEG haría mentir a la extensión y emborronaría una captura) · **nunca peor que
   el original** (sin ahorro ≥20 %, sin poder descodificar, o ante cualquier fallo, se sube tal cual).
-  El tope de 10 MB mira el archivo **que eligió la familia**.
+  **El tope de 10 MB mira lo que se SUBE, no lo que se elige** (2027-01-01): la foto de un móvil
+  moderno pesa 10-25 MB y reducida cabe de sobra, así que solo se rechaza al elegirla si no se puede
+  reducir (`cabeOSePuedeReducir`) o si, reducida, sigue sin caber. Lo inmutable y el PDF, como siempre.
 - **Los IDIOMAS QUE HABLA cada persona** (`①45`) son de la PERSONA, admiten VARIOS, son opcionales y
   **no** están acotados a los idiomas en los que el sistema rinde. ⛔ **Lo ya declarado no se puede
   desmarcar**: `enrPersonLanguages` es append-only y no está entre las clases que la familia puede
@@ -1531,7 +1533,7 @@ con un instrumento que se tiraba, y el cambio siguiente lo rompía sin que nadie
 | `una-fecha-de-nacimiento-imposible-no-avanza.mjs` | que una fecha de nacimiento imposible (un año a medio teclear, `0020`, o un día que no ha llegado) no pase del paso 2, con el mismo criterio que el KMS (`sys_fechaDeNacimientoImposible_`); un alumno por nacer sí cabe, hasta diez meses. En pantalla la mide el recorrido `nacimiento-imposible` del muro. Detalle y roturas: cabecera del script |
 | `una-lista-que-no-llega-se-dice.mjs` | que los pasos 1 (programas), 2 (género, idiomas), 3, 4 (salud y apoyo educativo) y 6 digan que su lista no se pudo cargar y dejen volver a pedirla a la red, y que una respuesta en la que el KMS nombra listas sin leer (`listas_no_leidas`) se use sin guardarse. En pantalla la mide el recorrido `la-lista-que-no-llega-se-dice`. Detalle y roturas: cabecera del script |
 | `una-solicitud-devuelta-se-deja-corregir.mjs` | ① admisión: que cuando el colegio devuelve una solicitud para corregirla el tutor la pueda corregir ya, sin esperar media hora, y que lo que guarda él no cueste un viaje más. Detalle y roturas: cabecera del script |
-| `un-archivo-que-no-se-sube-se-dice.mjs` | que un archivo que no se puede subir en el paso 6 (grande, vacío, de otro tipo, varios a la vez, sin decir qué es, o porque el servidor lo rechaza) lo diga en pantalla y en llano, que se pueda volver a elegir el mismo y que cada archivo sea UNA fila. En pantalla lo mide el recorrido `archivo-que-no-se-sube-se-dice`. Detalle y roturas: cabecera del script |
+| `un-archivo-que-no-se-sube-se-dice.mjs` | que un archivo que no se puede subir en el paso 6 (grande y que no se puede reducir, vacío, de otro tipo, varios a la vez, sin decir qué es, o porque el servidor lo rechaza) lo diga en pantalla y en llano, que se pueda volver a elegir el mismo y que cada archivo sea UNA fila. En pantalla lo mide el recorrido `archivo-que-no-se-sube-se-dice`. Detalle y roturas: cabecera del script |
 | `la-rueda-del-raton-no-cambia-un-numero.mjs` | que girar la rueda del ratón con el cursor en una casilla de número (el reparto de pagos, una respuesta con número) desplace la página y no cambie lo escrito. Detalle y roturas: cabecera del script |
 | `traducir-la-pagina-no-la-rompe.mjs` | que traducir la página con el navegador no la deje en blanco ni deje leyendo el porcentaje viejo del reparto, y que la página diga en qué idioma está. En pantalla lo miden los recorridos `la-pagina-traducida` y `reparto-por-hijo-no-se-pisa`. Detalle y roturas: cabecera del script |
 | `el-asistente-arranca-sin-almacenamiento-del-navegador.mjs` | que el asistente funcione con el almacenamiento del navegador bloqueado (incógnito) y recuerde lo suyo mientras la página siga abierta. Detalle y roturas: cabecera del script |

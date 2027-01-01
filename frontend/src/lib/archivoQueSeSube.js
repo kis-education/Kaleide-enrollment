@@ -15,11 +15,12 @@ function esDeUnTipoAdmitido(archivo) {
   return EXTENSION.test(String(archivo.name || ''));
 }
 
-export function porQueNoSeSube(archivo, { faltaElTipo = false, cuantos = 1 } = {}) {
+export function porQueNoSeSube(archivo, { faltaElTipo = false, cuantos = 1, sePuedeReducir = false } = {}) {
   if (cuantos > 1) return 'error.file_one_at_a_time';
   if (!esDeUnTipoAdmitido(archivo)) return 'error.file_type';
   if (!archivo.size) return 'error.file_empty';
-  if (archivo.size > TOPE_DEL_ARCHIVO) return 'error.file_too_large';
+  // El tope mira lo que se SUBE: la foto de un móvil que al reducirla va a caber no se rechaza aquí.
+  if (archivo.size > TOPE_DEL_ARCHIVO && !sePuedeReducir) return 'error.file_too_large';
   // 18.bis.35 — con dos o más tipos el KMS rechaza la subida que no dice cuál.
   return faltaElTipo ? 'doc.type_required' : '';
 }

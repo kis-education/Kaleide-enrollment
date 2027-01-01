@@ -33,9 +33,9 @@
  *     descodificar, un lienzo sin contexto, memoria—, se devuelve **el archivo tal cual**.
  *     Esta función no puede impedir que una familia suba su documento.
  *
- * ⚠️ **NO cambia el tope de tamaño ni valida nada.** El tope de 10 MB y la exigencia del tipo
- * siguen donde estaban (`Step6Documents.jsx`), y **el servidor sigue siendo el suelo**: esto
- * solo hace que viajen menos bytes por el camino más lento del asistente.
+ * ⚠️ **NO pone ningún tope**: cada pantalla tiene el suyo y **el servidor sigue siendo el suelo**. Lo
+ * que sí dice es si una foto que pasa del tope merece intentarse (`cabeOSePuedeReducir`): el tope mira
+ * lo que se SUBE, no lo que se elige.
  */
 
 /** Lado largo máximo, en píxeles. Por debajo de esto NO se baja: barandilla 2 (OCR). */
@@ -80,6 +80,24 @@ export function decidirCompresion(archivo, tipoDeclarado) {
     return { comprimir: false, motivo: 'inmutable-o-no-consta' };
   }
   return { comprimir: true, motivo: 'ok' };
+}
+
+/**
+ * Lo más grande que se le pide al navegador que intente reducir. Por encima no es una foto de móvil
+ * (las de 50 megapíxeles rondan los 10-25 MB) y abrirla podría dejar sin memoria la pestaña.
+ */
+export const TECHO_POR_REDUCIR = 40 * 1024 * 1024;
+
+/**
+ * ¿Merece la pena seguir con este archivo? — cabe ya, o es una foto que al reducirla va a caber.
+ * ⛔ Quien tiene un tope de tamaño pregunta ESTO al elegir y mira el tope de verdad sobre lo que
+ * devuelve `comprimirImagen`: juzgar el original rechazaba la foto de un móvil moderno que, reducida,
+ * pesa un mega. Un PDF, un PNG, un vídeo y lo inmutable no se reducen ⇒ su tope sigue mirando el original.
+ */
+export function cabeOSePuedeReducir(archivo, topeBytes, tipoDeclarado) {
+  if (!archivo) return false;
+  if (archivo.size <= topeBytes) return true;
+  return archivo.size <= TECHO_POR_REDUCIR && decidirCompresion(archivo, tipoDeclarado).comprimir;
 }
 
 /**
