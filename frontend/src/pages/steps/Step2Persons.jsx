@@ -18,6 +18,7 @@ import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor } from '../../api';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
+import AvisoDelCorreo from '../../components/AvisoDelCorreo';
 import AvisoDelDocumento from '../../components/AvisoDelDocumento';
 import { translateGender, translateIdType, translatePhoneType, translateEmailType } from '../../utils/enumLabels';
 
@@ -606,6 +607,7 @@ function AbbreviatedGuardianRow({ person, onChange, onRemove, avisar, invalid })
             value={email}
             onChange={e => setEmail(e.target.value)}
           />
+          <AvisoDelCorreo correo={email} onCorregir={setEmail} />
         </div>
         <div className="col-md-5">
           <input
@@ -925,6 +927,7 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
                   placeholder="email@example.com"
                   value={em.email_address}
                   onChange={e => updateEmail(i, { ...em, email_address: e.target.value })} />
+                <AvisoDelCorreo correo={em.email_address} onCorregir={v => updateEmail(i, { ...em, email_address: v })} />
               </div>
               <div className="col-auto">
                 <div className="form-check form-check-inline mb-0">

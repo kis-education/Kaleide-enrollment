@@ -1508,7 +1508,28 @@ async function caminoAltaNueva(page, base) {
     if (recuperarElEnlace(c, correoDelAlta)) {
       leerDeVuelta(c, 'manual_robotSonda01Correo', 'paso 1 · correo y sesión')
     }
+    return c
   }
+
+  // Un dominio mal escrito se pregunta con el correo bueno en un botón, y nada lo cambia solo. En la pantalla
+  // de «enviado» también: quien pulsa deprisa no llega a verlo bajo la casilla.
+  const aviso = page.locator('[data-testid="correo-mal-escrito"]')
+  const sale = () => aviso.waitFor({ timeout: 5000 }).then(() => true, () => false)
+  await rellenarPortada(page, base, 'e2e.familia@gmial.com')
+  if (!c.afirmar('un correo mal escrito se dice en la pantalla de enviado', await sale(), 'no sale el aviso')) return c
+  await aviso.locator('button').click()
+  const casilla = page.locator('input[type="email"]')
+  const puesto = await casilla.inputValue({ timeout: 5000 }).catch(() => '')
+  c.afirmar('y el botón vuelve a la portada con el correo arreglado', puesto === 'e2e.familia@gmail.com', `en la casilla: «${puesto}»`)
+  c.afirmar('donde se puede volver a enviar', await page.locator('form button.btn-primary-kis').isEnabled().catch(() => false), 'el botón de enviar sigue apagado')
+  await casilla.fill('e2e.familia@hotmail.con')
+  c.afirmar('bajo la casilla también se dice', await sale(), 'no sale el aviso')
+  c.afirmar('sin cambiar lo escrito', await casilla.inputValue() === 'e2e.familia@hotmail.con', await casilla.inputValue())
+  await aviso.locator('button').click()
+  c.afirmar('y el botón lo arregla', await casilla.inputValue() === 'e2e.familia@hotmail.com' && await aviso.count() === 0, await casilla.inputValue())
+  await casilla.fill('e2e.familia@colegio-inventado.org')
+  await page.waitForTimeout(1200)
+  c.afirmar('un dominio propio no avisa', await aviso.count() === 0, 'avisa de un dominio propio')
   return c
 }
 

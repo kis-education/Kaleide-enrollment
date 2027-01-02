@@ -4,6 +4,7 @@ import { gasCall } from '../api';
 import * as log from '../logger';
 import { cargarRecaptcha, tokenDeRecaptcha } from '../lib/recaptcha';
 import { useWizard } from '../context/WizardContext';
+import AvisoDelCorreo from '../components/AvisoDelCorreo';
 import LangToggle from '../components/LangToggle';
 import HoneypotField from '../components/HoneypotField';
 import LegalFooter from '../components/LegalFooter';
@@ -147,6 +148,9 @@ export default function LandingPage() {
           <div className="kis-card" style={{ maxWidth: 480, margin: '0 auto', textAlign: 'center' }}>
             <i className="bi bi-envelope-check" style={{ fontSize: '2.5rem', color: 'var(--teal-dk)' }} />
             <p className="mt-3" style={{ color: 'var(--muted)' }}>{t('consent.sent_note')}</p>
+            {/* Quien pulsa deprisa no llega a ver la pregunta bajo la casilla: aquí vuelve con el correo puesto.
+                Sale de lo tecleado y de nada más, así que no dice si ese correo tiene solicitud (KAL-10). */}
+            <AvisoDelCorreo correo={email} onCorregir={v => { setEmail(v); setSubmitting(false); setSent(false); }} />
           </div>
         </div>
       </div>
@@ -212,6 +216,7 @@ export default function LandingPage() {
                 required
               />
               {emailErr && <div className="field-error">{emailErr}</div>}
+              <AvisoDelCorreo correo={email} onCorregir={v => { setEmail(v); setEmailErr(''); }} />
             </div>
 
             {err && <div className="field-error mb-3">{err}</div>}
