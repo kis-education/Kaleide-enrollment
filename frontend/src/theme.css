@@ -693,9 +693,32 @@ body {
    Red: recorrido `todo-cabe-en-un-telefono`. */
 body { overflow-wrap: anywhere; }
 button { overflow-wrap: normal; }
-table { overflow-wrap: break-word; }   /* la de pagos ya se desplaza en su caja: partir «escolar» no ayuda */
+table { overflow-wrap: break-word; }   /* la de pagos tiene su propio modo de teléfono, abajo: partir «escolar» no ayuda */
 @media (max-width: 575px) {
   .toast-container { left: 16px; right: 16px; width: auto; }
+}
+
+/* ★ EL CALENDARIO DE PAGOS CON DESCUENTO, EN UN TELÉFONO (drenaje `:08` v3164): con cinco columnas, «A pagar»
+   quedaba fuera de la pantalla. Cada pago va apilado —qué, cuándo y debajo los tres importes con el
+   nombre de su columna—. Sin descuento son tres columnas, que caben. Red: `todo-cabe-en-un-telefono`. */
+@media (max-width: 575px) {
+  .pagos-con-descuento, .pagos-con-descuento tbody, .pagos-con-descuento tfoot { display: block; }
+  .pagos-con-descuento thead { display: none; }
+  .pagos-con-descuento tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 4px 0;
+  }
+  .pagos-con-descuento td:not([data-rotulo]) { grid-column: 1 / -1; padding: 1px 0 !important; }
+  .pagos-con-descuento td:first-child { font-weight: 600; }
+  .pagos-con-descuento td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 400;
+  }
+  .pagos-con-descuento td[data-testid$="-neto"] { font-weight: 700; }
 }
 
 /* ★ EN UN iPHONE, PULSAR UNA CASILLA NO AGRANDA LA PANTALLA (drenaje `:08` v3132). Safari se acerca solo

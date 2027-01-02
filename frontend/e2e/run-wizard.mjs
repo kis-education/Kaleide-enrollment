@@ -12327,6 +12327,11 @@ const sondaDeLoQueNoCabe = () => {
       const r = n.getBoundingClientRect()
       if (r.width && (r.left < 0 || r.right > ancho + 1)) mal.push(`el recuadro «${n.innerText.trim().slice(0, 30)}» ${Math.round(Math.max(r.right - ancho, -r.left))} px`)
     }
+    // Una tabla dentro de una caja que se arrastra no «se sale», pero su última columna tampoco se ve.
+    for (const n of document.querySelectorAll('table')) {
+      const caja = n.parentElement
+      if (caja.scrollWidth > caja.clientWidth + 1) mal.push(`la tabla «${n.innerText.trim().slice(0, 30)}» hay que arrastrarla ${caja.scrollWidth - caja.clientWidth} px`)
+    }
     return mal
   }
   const canario = document.createElement('div')
@@ -12335,18 +12340,21 @@ const sondaDeLoQueNoCabe = () => {
   document.body.appendChild(canario)
   const loVe = mide().some(m => m.includes('xxxx'))
   canario.remove()
-  return { ciega: !loVe, mal: mide(), deMas: document.documentElement.scrollWidth - ancho }
+  return { ciega: !loVe, mal: mide(), deMas: document.documentElement.scrollWidth - ancho,
+    pagosConDescuento: document.querySelectorAll('[data-testid$="-desglose-neto"]').length }
 }
 
 /** todo-cabe-en-un-telefono — ninguna pantalla pinta por fuera un correo, un apellido o un fichero largos. */
 async function caminoTodoCabeEnUnTelefono(page, base) {
   const c = new Camino('todo-cabe-en-un-telefono')
   const ATRAS = 'button.btn-secondary-kis:not(:has(i.bi-pencil))'
+  const pantallasConDescuento = []
   const mirar = async (donde) => {
     const r = await page.evaluate(sondaDeLoQueNoCabe)
     if (r.ciega) { c.fallos.push(`MEDICIÓN CIEGA en ${donde}: la sonda no ve ni su canario`); return }
     c.afirmar(`cabe en un teléfono: ${donde}`, !r.mal.length && r.deMas <= 1,
       `la página se pasa ${r.deMas} px; por fuera: ${[...new Set(r.mal)].slice(0, 6).join(' · ') || 'nada con texto'}`)
+    if (r.pagosConDescuento) pantallasConDescuento.push(donde)
   }
   await page.setViewportSize({ width: 360, height: 740 })
   scenario.textosLargos = true
@@ -12393,6 +12401,7 @@ async function caminoTodoCabeEnUnTelefono(page, base) {
       await page.waitForTimeout(LATENCY + 900)
       await mirar(`el paso ${await dondeEstoy(page) + 1} (firma)`)
     }
+    if (pantallasConDescuento.length < 2) c.fallos.push(`MEDICIÓN CIEGA: el calendario de pagos con descuento solo se ha visto en [${pantallasConDescuento.join(', ')}] y tiene que salir en los pasos 7 y 8`)
   } finally {
     await esperarSilencioDeRed(15000, 800)
     scenario.textosLargos = false

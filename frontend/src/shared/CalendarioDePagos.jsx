@@ -38,6 +38,12 @@ export default function CalendarioDePagos({ filas, subtotal, moneda, money, pref
   // BYTE-IDÉNTICO al de antes de que existieran.
   const hayDescuento = !!(subtotal && Number(subtotal.discount_cents || 0) > 0);
   const importe = (v) => (v == null ? '—' : money(v, moneda));
+  // En un teléfono, con cinco columnas, cada pago se pinta apilado y cada importe lleva
+  // encima el nombre de su columna (`.pagos-con-descuento`, theme.css): si no, «A pagar» —lo que
+  // de verdad se paga— quedaba fuera de la pantalla.
+  const rotuloBruto = t('step7.sim.breakdown_gross');
+  const rotuloDescuento = t('step7.sim.breakdown_discount');
+  const rotuloNeto = t('step7.sim.breakdown_net');
 
   return (
     <div data-testid={prefijo + '-desglose'} style={{ marginTop: 10 }}>
@@ -45,21 +51,21 @@ export default function CalendarioDePagos({ filas, subtotal, moneda, money, pref
         {t('step7.sim.breakdown_title')}
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+        <table className={hayDescuento ? 'pagos-con-descuento' : undefined} style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ color: 'var(--muted)', textAlign: 'left' }}>
               <th style={{ fontWeight: 600, padding: '2px 6px 2px 0' }}>{t('step7.sim.breakdown_concept')}</th>
               <th style={{ fontWeight: 600, padding: '2px 6px' }}>{t('step7.sim.breakdown_date')}</th>
               <th style={{ fontWeight: 600, padding: '2px 0 2px 6px', textAlign: 'right' }}>
-                {hayDescuento ? t('step7.sim.breakdown_gross') : t('step7.sim.breakdown_amount')}
+                {hayDescuento ? rotuloBruto : t('step7.sim.breakdown_amount')}
               </th>
               {hayDescuento && (
                 <>
                   <th style={{ fontWeight: 600, padding: '2px 0 2px 6px', textAlign: 'right' }}>
-                    {t('step7.sim.breakdown_discount')}
+                    {rotuloDescuento}
                   </th>
                   <th style={{ fontWeight: 600, padding: '2px 0 2px 6px', textAlign: 'right' }}>
-                    {t('step7.sim.breakdown_net')}
+                    {rotuloNeto}
                   </th>
                 </>
               )}
@@ -70,16 +76,16 @@ export default function CalendarioDePagos({ filas, subtotal, moneda, money, pref
               <tr key={i} data-testid={prefijo + '-desglose-fila'} style={{ borderTop: '1px solid var(--border)' }}>
                 <td data-testid={prefijo + '-desglose-concepto'} style={{ padding: '3px 6px 3px 0' }}>{c.concepto || '—'}</td>
                 <td data-testid={prefijo + '-desglose-fecha'} style={{ padding: '3px 6px' }}>{fechaLegible(c.due_date, lang) || '—'}</td>
-                <td style={{ padding: '3px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <td data-rotulo={rotuloBruto} style={{ padding: '3px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {money(c.amount_cents, moneda)}
                 </td>
                 {hayDescuento && (
                   <>
-                    <td data-testid={prefijo + '-desglose-descuento'}
+                    <td data-testid={prefijo + '-desglose-descuento'} data-rotulo={rotuloDescuento}
                         style={{ padding: '3px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {importe(c.descuento_cents)}
                     </td>
-                    <td data-testid={prefijo + '-desglose-neto'}
+                    <td data-testid={prefijo + '-desglose-neto'} data-rotulo={rotuloNeto}
                         style={{ padding: '3px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {importe(c.neto_cents)}
                     </td>
@@ -94,17 +100,17 @@ export default function CalendarioDePagos({ filas, subtotal, moneda, money, pref
               <tr data-testid={prefijo + '-subtotal-plan'}
                   style={{ borderTop: '2px solid var(--border)', fontWeight: 700 }}>
                 <td colSpan={2} style={{ padding: '5px 6px 3px 0' }}>{t('step7.sim.subtotal')}</td>
-                <td data-testid={prefijo + '-subtotal-bruto'}
+                <td data-testid={prefijo + '-subtotal-bruto'} data-rotulo={rotuloBruto}
                     style={{ padding: '5px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                   {money(subtotal.gross_cents, moneda)}
                 </td>
                 {hayDescuento && (
                   <>
-                    <td data-testid={prefijo + '-subtotal-descuento'}
+                    <td data-testid={prefijo + '-subtotal-descuento'} data-rotulo={rotuloDescuento}
                         style={{ padding: '5px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {money(subtotal.discount_cents, moneda)}
                     </td>
-                    <td data-testid={prefijo + '-subtotal-neto'}
+                    <td data-testid={prefijo + '-subtotal-neto'} data-rotulo={rotuloNeto}
                         style={{ padding: '5px 0 3px 6px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {money(subtotal.net_cents, moneda)}
                     </td>
