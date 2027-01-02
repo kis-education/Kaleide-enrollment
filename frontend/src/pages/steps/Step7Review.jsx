@@ -22,6 +22,7 @@ import { tokenDeRecaptcha } from '../../lib/recaptcha';
 import { llevarALoQueFalta } from '../../lib/llevarALoQueFalta';
 import { COUNTRIES } from '../../constants/countries';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
+import { sinConexion, textoDelFallo } from '../../lib/sinConexion';
 
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
 
@@ -715,6 +716,9 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     }
     setPidiendoCodigo(false);
 
+    // Sin red el envío no puede salir, y pasar a la confirmación lo daría por hecho.
+    if (sinConexion()) { setErr(t('error.sin_conexion')); return; }
+
     setErr('');
     setSubmitting(true);
     log.info('Step7: handleSubmit — submitting enrollment', { enrollmentGroupId, hasPendingSave });
@@ -740,7 +744,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         }
       }
     } catch (e) {
-      setErr(e.code === 'RECAPTCHA_NO_DISPONIBLE' ? t('error.recaptcha_no_disponible') : e.message);
+      setErr(e.code === 'RECAPTCHA_NO_DISPONIBLE' ? t('error.recaptcha_no_disponible') : textoDelFallo(e, t, 'signing.generic_error'));
       setSubmitting(false);
       return;
     }

@@ -9,6 +9,7 @@ import { signingIdentity_, isStepUpRequiredError } from './signingCommon';
 import { claveDeLectura, guardadoDeLectura } from '../../lib/lecturaConfirmada';
 import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del catálogo
 import * as log from '../../logger';
+import { textoDelFallo } from '../../lib/sinConexion';
 
 // Cuántas veces se ha confirmado cada lectura en esta pestaña: la última manda sobre la marca.
 const INTENTOS_DE_LECTURA = {};
@@ -127,7 +128,7 @@ export default function Step10Review({ onAdvance, onBack, signingToken, resumeTo
         if (!alive) return;
         // Con members ya sembrados del cache, el refresh fallido no degrada la pantalla.
         if (Array.isArray(members) && members.length) return;
-        if (attempt >= 8) { setLoadErr(e.message || t('signing.generic_error')); return; }
+        if (attempt >= 8) { setLoadErr(textoDelFallo(e, t, 'signing.generic_error')); return; }
         retryTimer = setTimeout(() => { if (alive) setAttempt(a => a + 1); }, POLL_MS);
       });
     return () => { alive = false; if (retryTimer) clearTimeout(retryTimer); };

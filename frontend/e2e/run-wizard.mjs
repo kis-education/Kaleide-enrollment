@@ -9167,6 +9167,72 @@ async function caminoGuardadoQueFallaNoSeOlvida(page, base) {
 }
 
 /**
+ * SIN CONEXIÓN SE DICE, Y LO QUE FALTA SALE SOLO AL VOLVER.
+ *
+ * El teléfono se queda sin red a mitad de la solicitud: tiene que decirlo (y que no se cierre la página),
+ * y al volver la red lo que no entró se guarda sin que nadie pulse. Enviar sin red no pasa a «enviada», y
+ * pedir el enlace sin red no dice «te lo hemos enviado».
+ */
+async function caminoSinConexion(page, base) {
+  const c = new Camino('sin-conexion-se-dice')
+  if (REAL) { c.noCubierta('aviso-de-guardado', NO_CUBIERTAS_SOLO_REAL['aviso-de-guardado']); return c }
+  scenario.stage = 'hasta_preguntas'
+  const red = (hay) => page.context().setOffline(!hay)
+  const esta = (id) => page.$eval(`[data-testid="${id}"]`, el => (el.textContent || '').trim()).catch(() => '')
+  const alerta = () => page.$$eval('[role="alert"]', xs => xs.map(x => (x.textContent || '').trim()).join(' | '))
+  try {
+    // (A) la portada
+    await page.goto(base + '/', { waitUntil: 'load' })
+    await page.waitForSelector('input[type="email"]', { timeout: 20000 })
+    await page.fill('input[type="email"]', 'sin.red@e2e.invalid')
+    await page.locator('input[type="checkbox"]').first().check()
+    await red(false)
+    await page.locator('form button[type="submit"]').click()
+    await page.waitForTimeout(300)
+    c.afirmar('(1) pedir el enlace sin red dice que no hay conexión, y no que se ha enviado',
+      !!await page.$('input[type="email"]') && /conexión a internet/.test(await page.evaluate(() => document.body.innerText)),
+      await page.evaluate(() => document.body.innerText.slice(0, 300)))
+    await red(true)
+
+    // (B) un guardado a mitad de la solicitud
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    const pantalla = await page.evaluate(sondaPantalla)
+    c.evidencia.elementos = pantalla.pasos + pantalla.campos
+    if (!await subirUnDocumento(c, page, 'Documento sintético E2E')) return c
+    await page.waitForTimeout(LATENCY * 2 + 1500)   // que no quede nada en vuelo
+    c.esperarErrorConsola(/gasCall \w+: network\/fetch error/, 'la red se corta a propósito')
+    const antes = llamadas('saveStep').length
+    await red(false)
+    await page.click(BTN_SIGUIENTE)
+    await page.waitForSelector('[data-testid="save-indicator-sin-conexion"]', { timeout: 5000 }).catch(() => {})
+    const dice = await esta('save-indicator-sin-conexion')
+    c.afirmar('(2) sin red se dice, y que no se cierre la página', /sin conexión/i.test(dice) && /no cierres/i.test(dice), `dice «${dice}»`)
+    await page.waitForTimeout(600)
+    if (!c.afirmar('ANCLA · el guardado no ha llegado al servidor', llamadas('saveStep').length === antes)) return c
+    await red(true)
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="save-indicator-idle"]'), null, { timeout: LATENCY * 2 + 8000 }).catch(() => {})
+    c.afirmar('(3) al volver la red se guarda solo, sin pulsar nada',
+      llamadas('saveStep').length > antes && !!await esta('save-indicator-idle') && !await hayAvisoRojo(page),
+      `guardados ${antes} → ${llamadas('saveStep').length}, pantalla «${await esta('save-indicator-idle') || await esta('save-indicator-error')}»`)
+
+    // (C) enviar sin red
+    await page.waitForSelector('#consent_gdpr', { timeout: 15000 })
+    await page.check('#consent_gdpr'); await page.check('#consent_legal')
+    await red(false)
+    await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()
+    await page.waitForTimeout(500)
+    c.afirmar('(4) enviar sin red no pasa a «enviada», y se dice por qué',
+      !/#\/confirmation/.test(await page.evaluate(() => location.hash)) && /conexión a internet/.test(await alerta()),
+      `${await page.evaluate(() => location.hash)} · «${await alerta()}»`)
+    await red(true)
+    await page.waitForTimeout(LATENCY + 500)
+    c.afirmar('(5) y al volver la red no se envía sola: eso lo pulsa un tutor', !llamadas('submitEnrollmentSession').length)
+    c.evidencia.llamadas = calls.length
+    return c
+  } finally { await red(true).catch(() => {}) }
+}
+
+/**
  * (b) LA X CIERRA EL CARTEL, NO EL PROBLEMA.
  *
  * La familia oculta el aviso a mano. Tiene que desaparecer — y NO puede aparecer en su
@@ -14764,6 +14830,7 @@ const CAMINOS = [
   { nombre: 'guardado-muerto-se-dice', fn: caminoGuardadoMuertoSeDice, minLlamadas: 1, minElementos: 11 },
   { nombre: 'aviso-guardado-se-apaga',  fn: caminoAvisoGuardadoSeApaga,  minLlamadas: 1, minElementos: 11 },
   { nombre: 'guardado-que-falla-no-se-olvida', fn: caminoGuardadoQueFallaNoSeOlvida, minLlamadas: 1, minElementos: 3 },
+  { nombre: 'sin-conexion-se-dice', fn: caminoSinConexion, minLlamadas: 1, minElementos: 3 },
   { nombre: 'aviso-guardado-se-cierra', fn: caminoAvisoGuardadoSeCierra, minLlamadas: 1, minElementos: 11 },
   { nombre: 'cambio-del-colegio-se-dice', fn: caminoLoQueCambiaElColegioSeDice, minLlamadas: 1, minElementos: 11 },
 ]

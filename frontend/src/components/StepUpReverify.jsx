@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { gasCall } from '../api';
 import * as log from '../logger';
+import { textoDelFallo } from '../lib/sinConexion';
 
 // Espera CORTA entre peticiones de código, por RELOJ (no por el viaje del servidor).
 // Mismo criterio y mismo número que `StepUpGate`: no molestar y no quemar el cupo.
@@ -79,7 +80,7 @@ export default function StepUpReverify({ onVerified, tokenPayload = {}, prompt, 
     if (codeOrMsg === 'RATE_LIMITED' || /RATE_LIMITED/.test(codeOrMsg)) {
       return t('stepup.err_rate_limited');
     }
-    return e?.message || t('stepup.err_generic');
+    return textoDelFallo(e, t, 'stepup.err_generic');
   };
 
   /**

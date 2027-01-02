@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { gasCall } from '../api';
 import * as log from '../logger';
 import LangToggle from './LangToggle';
+import { sinConexion, textoDelFallo } from '../lib/sinConexion';
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 
@@ -187,7 +188,7 @@ export default function StepUpGate({
     const codeOrMsg = e?.code || e?.message || '';
     if (/TOO_MANY_ATTEMPTS/.test(codeOrMsg)) return t('stepup.err_too_many_attempts');
     if (/RATE_LIMITED/.test(codeOrMsg))      return t('stepup.err_rate_limited');
-    return e?.message || t('stepup.err_generic');
+    return textoDelFallo(e, t, 'stepup.err_generic');
   };
 
   /**
@@ -202,6 +203,8 @@ export default function StepUpGate({
   const sendCode = ({ manual = false } = {}) => {
     if (manual) setCode('');
     setErr('');
+    // Sin red no sale ninguna petición: ni «enviando», ni cuenta atrás que esperar.
+    if (sinConexion()) { setInfo(''); setErr(t('error.sin_conexion')); return; }
     setEnCamino(false);
     // ── EL CÓDIGO SE PIDE A DEMANDA, Y SE DICE «enviando…» MIENTRAS SALE ──────
     // Se desbloquea la casilla EN EL MISMO gesto (para que se pueda teclear cuando llegue)

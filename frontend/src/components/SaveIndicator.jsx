@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../context/WizardContext';
 import { claveDelRechazoDefinitivo } from '../lib/rechazos';
+import { useSinConexion } from '../lib/sinConexion';
 
 /**
  * WPERF-1 (criterios 2 + 3) — indicador de guardado global estilo Google Docs.
@@ -44,8 +45,20 @@ export default function SaveIndicator() {
   const { saveState, completedSteps, retryLastSave, saveErrorSeq, saveErrorQue, saveErrorCodigo, debeReenviar, avisoDelColegio } = useWizard();
   // Episodio de fallo que el usuario cerró a mano. `null` = no ha cerrado ninguno.
   const [episodioCerrado, setEpisodioCerrado] = useState(null);
+  const sinRed = useSinConexion();
 
   const base = { fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: 6 };
+
+  // Sin red no hay nada que reintentar ni que cerrar: se dice, y que no se cierre la página, porque lo que
+  // falta por guardar solo está en ella (KAL-7). Al volver la red sale solo (`WizardContext`).
+  if (sinRed) {
+    return (
+      <span style={{ ...base, color: '#8a5a00' }} role="status" aria-live="polite" data-testid="save-indicator-sin-conexion">
+        <i className="bi bi-wifi-off" />
+        {t('wizard.sin_conexion')}
+      </span>
+    );
+  }
 
   // ⭐ DL-E49 §8 (2026-08-24) — el tutor que YA había enviado ha cambiado algo: su envío queda
   // invalidado y hay que decírselo. Va DELANTE del resto porque es lo que tiene que leer ahora;

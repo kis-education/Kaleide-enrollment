@@ -12,6 +12,7 @@ import PrivacyPolicyModal from '../components/PrivacyPolicyModal';
 import { useSearchParams } from 'react-router-dom';
 import { CONSENT_TEXTS } from '../consentTexts';
 import { claveDelCartelDelEnlace } from '../lib/cartelDelEnlace';
+import { sinConexion } from '../lib/sinConexion';
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 const RECAPTCHA_SITE_KEY = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
@@ -111,6 +112,9 @@ export default function LandingPage() {
     e.preventDefault();
     if (!validateEmail(email)) { setEmailErr(t('error.invalid_email')); return; }
     if (!consent) { setErr(t('error.consent_required')); return; }
+    // Sin red la petición no sale de este aparato, sea cual sea el correo: decirlo no delata a nadie, y
+    // «te hemos enviado un enlace» dejaría al tutor esperando un correo que no existe.
+    if (sinConexion()) { setErr(t('error.sin_conexion')); return; }
 
     setEmailErr('');
     setErr('');

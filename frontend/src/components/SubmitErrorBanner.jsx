@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useWizard } from '../context/WizardContext';
+import { useSinConexion } from '../lib/sinConexion';
 
 /**
  * UX-3 — aviso GLOBAL de fallo del envío optimista del Step 7.
@@ -32,9 +33,11 @@ const MOTIVOS_QUE_SABEMOS_EXPLICAR = {
 export default function SubmitErrorBanner() {
   const { t } = useTranslation();
   const { submitError, retryLastSave, saveState } = useWizard();
+  const sinRed = useSinConexion();
   if (!submitError) return null;
   const codigo = typeof submitError === 'string' ? submitError : '';
-  const claveMensaje = MOTIVOS_QUE_SABEMOS_EXPLICAR[codigo] || 'wizard.submit_failed';
+  const claveMensaje = MOTIVOS_QUE_SABEMOS_EXPLICAR[codigo]
+    || (sinRed ? 'wizard.submit_failed.sin_conexion' : 'wizard.submit_failed');
   const retrying = saveState === 'saving';
   return (
     <div role="alert" aria-live="assertive" style={{

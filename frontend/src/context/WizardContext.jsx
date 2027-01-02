@@ -4,6 +4,7 @@ import { preparePersonsForUI } from '../pages/steps/personShape';
 import { formaDeDocumentosDelPaso_ } from '../pages/steps/documentShape';  // 0º.tricies.quindecies: el baseline de documentos con la MISMA forma que produce el paso 6
 import i18n from '../i18n';                                   // DL-C-B (g): locale UI para sembrar el catálogo de preguntas del hydrate
 import { crearGuardadosFallidos } from '../lib/guardadosFallidos';
+import { alVolverLaConexion } from '../lib/sinConexion';
 import { purgeQuestionsCache, primeLookups, primeQuestions, getDocumentBytes, purgeDocumentBytesCache, alConfirmarEscritura, estadoDelGuardado, refrescarVentana } from '../api';  // 18.bis.84: preguntar cómo acabaron los guardados que el KMS dejó apuntados; WIZARD-PERF-CACHE-SKELETON: purgar cache de preguntas al limpiar sesión; DL-B: sembrar lookups del hydrate consolidado; DL-C-B: sembrar questions del hydrate; STEP10-VIEWER: bytes del paquete contractual → cache de object URLs del contexto
 import { delServidor } from '../lib/consentimientosGuardados';
 import { laSaludNoCargo } from '../lib/cargaDegradada';       // `2026-09-16-la-salud-no-se-recupera`: el aviso de salud solo salta si cayó una tabla de SALUD/NEAE (o el lote entero)
@@ -686,6 +687,13 @@ export function WizardProvider({ children }) {
     const f = guardadosFallidosRef.current;
     return f.hay() ? (f.nombres() || '…') : '';
   }, [awaitPendingSave, reenviarFallidos]);
+
+  // Al volver la red sale solo lo que no entró. Se espera antes a lo que estuviera en vuelo: lo que la red
+  // se llevó a medias puede fallar DESPUÉS de haber vuelto. Una vez por vuelta, sin temporizador ni bucle.
+  // Enviar la solicitud no se repite solo (`acto`): eso lo pulsa una persona.
+  useEffect(() => alVolverLaConexion(() => {
+    awaitPendingSave().then(() => { if (saveStateRef.current === 'error') reenviarFallidos(false); });
+  }), [awaitPendingSave, reenviarFallidos]);
   // Alumnos cuyo apoyo educativo se vació y el servidor aún no lo ha aceptado: el siguiente envío lo
   // vuelve a declarar aunque el paso 4 se haya desmontado por medio.
   const neaeSinAceptarRef = useRef(new Set());

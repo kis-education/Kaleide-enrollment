@@ -7,6 +7,7 @@ import { stepLabelKey } from './catalog'; // #11: el nombre del paso sale del ca
 import { hayEnviando, lecturasFallidas, MARCA_DE_GRUPO } from '../../lib/lecturaConfirmada';
 import * as log from '../../logger';
 import { sesionDelHijo } from '../../lib/sesionDeFirma'; // drenaje :08 v1017: el memo es del hijo elegido
+import { textoDelFallo } from '../../lib/sinConexion';
 
 /**
  * Step 11 — S-SIGN (estado de la firma electrónica Click & Sign + polling).
@@ -143,7 +144,7 @@ export default function Step11Sign({ onBack, signingToken, resumeToken, signerCt
       setInitiated(true);
       if (!(res && res.state === 'COMPLETED')) startPolling();
     } catch (e) {
-      setErr(e.message || t('signing.generic_error'));
+      setErr(textoDelFallo(e, t, 'signing.generic_error'));
     }
   };
 
