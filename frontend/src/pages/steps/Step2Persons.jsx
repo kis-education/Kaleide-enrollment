@@ -17,6 +17,7 @@ import { personasAMedias } from '../../lib/loTecleado';
 import StepUpReverify from '../../components/StepUpReverify';
 import { identidadDelEnlace, avisarATutor } from '../../api';
 import { useListasDelColegio } from '../../lib/useListasDelColegio';
+import { llevarALoQueFalta } from '../../lib/llevarALoQueFalta';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
 import AvisoDelCorreo from '../../components/AvisoDelCorreo';
 import AvisoDelDocumento from '../../components/AvisoDelDocumento';
@@ -286,7 +287,7 @@ function claveMotivoTelefono_(res) {
   return 'step2.phone.invalid_for';
 }
 
-function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = [], paises = COUNTRIES }) {
+function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = [], paises = COUNTRIES, senalado = false, seExige = false }) {
   const { t } = useTranslation();
   const [touched, setTouched] = useState(false);
   // IMPL-G: separar el DIAL (desplegable de país) del NÚMERO NACIONAL (input). El valor
@@ -319,7 +320,9 @@ function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = []
   // La normalización/validación E.164 + set cerrado DL-E40 las sigue haciendo validatePhone
   // (vía resolvePhoneValidation) — phone.js NO se toca. El input NUNCA contiene el dial.
   const { national, conPrefijo, res } = evaluarTelefonoEscrito(nationalNumber, phoneCountry, countryISO, paises);
-  const showError = touched && national && !res.valid;
+  const showError = (touched || senalado) && national && !res.valid;
+  // Vacío solo es un error cuando este tutor no ha escrito ningún teléfono.
+  const falta = senalado && seExige && !national;
   const errKey = res.needCountry  ? 'step2.phone.country_needed'
                : res.notInSet     ? 'step2.phone.unsupported_country'
                :                     'step2.phone.invalid';
@@ -394,8 +397,8 @@ function PhoneRow({ phone, idx, countryISO, onChange, onRemove, catalogoTel = []
         </div>
         <div className="col">
           <input type="tel"
-            className={'form-control form-control-sm' + (showError ? ' is-invalid' : '')}
-            aria-invalid={showError ? 'true' : undefined}
+            className={'form-control form-control-sm' + (showError || falta ? ' is-invalid' : '')}
+            aria-invalid={showError || falta ? 'true' : undefined}
             placeholder="600 000 000"
             value={nationalNumber}
             onChange={e => cambiarNumero(e.target.value)}
@@ -675,8 +678,10 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
     const next = (person.phones || []).map((p, j) =>
       j === i ? updated : (updated.is_default ? { ...p, is_default: false } : p)
     );
+    if (onFieldEdit) onFieldEdit(`${_pk}:phone`);
     u('phones', next);
   };
+  const sinTelefonoEscrito = (person.phones || []).every(p => !String(p._escrito ?? p.phone_number ?? '').trim());
 
   // ①45 — IDIOMAS HABLADOS. Multi-valor sobre `person.languages`, que es la MISMA forma
   // que viaja al servidor: aquí no hay campos de pantalla que luego haya que limpiar
@@ -967,6 +972,8 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
             countryISO={person.address?.country_id || ''}
             catalogoTel={catalogoTel}
             paises={catalogoPaises}
+            senalado={inv('phone')}
+            seExige={isGuardian && sinTelefonoEscrito}
             onChange={val => updatePhone(i, val)}
             onRemove={() => {
               const antes = [...person.phones];
@@ -980,7 +987,8 @@ function PersonSection({ person, idx, isFirst, onChange, onRemove, firstPersonId
             }}
           />
         ))}
-        <button className="add-btn" onClick={() => u('phones', [...(person.phones || []), emptyPhone()])}>
+        <button className="add-btn" data-falta={inv('phone') && !(person.phones || []).length ? 'true' : undefined}
+          onClick={() => u('phones', [...(person.phones || []), emptyPhone()])}>
           <i className="bi bi-plus" /> {t('contact.add_phone')}
         </button>
       </div>
@@ -1384,7 +1392,8 @@ export default function Step2Persons({ onNext, onBack, locked, onUnlock, savePen
   // `${person_id||_uid}:${field}` (o 'attestation'). Se limpia al corregir el campo y al
   // re-validar OK (handleNext resetea). Aditivo — NO cambia qué se considera válido.
   const [invalidFields, setInvalidFields] = useState({});
-  const markInvalid = (keys) => setInvalidFields(Object.fromEntries(keys.map(k => [k, true])));
+  // Señalar y llevar la pantalla allí van juntos: el motivo sale arriba y la casilla puede estar muy abajo.
+  const markInvalid = (keys) => { setInvalidFields(Object.fromEntries(keys.map(k => [k, true]))); llevarALoQueFalta(); };
   const clearInvalidField = (k) => setInvalidFields(prev => (prev[k] ? (() => { const n = { ...prev }; delete n[k]; return n; })() : prev));
   const pkey = (p) => p.person_id || p._uid;
   const [highlightEdit, setHighlightEdit] = useState(false);

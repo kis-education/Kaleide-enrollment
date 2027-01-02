@@ -9,6 +9,7 @@ import { useListasDelColegio } from '../../lib/useListasDelColegio';
 import { hayTutoresQueNoVeo, tutorQueOpera } from '../../lib/tutoresDeLaSolicitud';
 import { vinculosAGuardar, vinculosAMedias } from '../../lib/loTecleado';
 import AvisoListasNoCargadas from '../../components/AvisoListasNoCargadas';
+import { llevarALoQueFalta } from '../../lib/llevarALoQueFalta';
 
 function parseBool(val) {
   if (typeof val === 'boolean') return val;
@@ -85,7 +86,7 @@ function buildInitialRelations(persons, existingRelations) {
 
 export default function Step3Relations({ onNext, onBack, locked, onUnlock, savePending }) {
   const { t, i18n } = useTranslation();
-  const { stepData, updateStep, registrarBorradorDelPaso } = useWizard();
+  const { stepData, updateStep, registrarBorradorDelPaso, setValidationError } = useWizard();
 
   const persons    = stepData.persons || [];
   const guardians  = persons.filter(p => p.person_type_id === 'guardian');
@@ -167,8 +168,34 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
   const faltaCustodia = uncoveredApplicants.length > 0 && !puedeSerDelOtroTutor;
   const validationOk = !faltaCustodia && !missingRelationType;
 
+  // El botón no se apaga: pulsarlo dice qué falta y lleva allí. Se señala al pulsar, y se quita al arreglarlo.
+  const [senalar, setSenalar] = useState(false);
+  const nombresSinCubrir = uncoveredApplicants.map(a =>
+    [a.first_name, a.last_name].filter(Boolean).join(' ') || t('applicant.unnamed')).join(', ');
+  const motivo = validationOk ? ''
+    : listas.faltan && missingRelationType ? t('listas.parentescos')
+    : missingRelationTypeGa ? t('error.relation_type_required')
+    : faltaCustodia ? `${nombresSinCubrir}: ${t('error.custodial_required')}`
+    : t('error.relation_type_required_siblings');
+  useEffect(() => {
+    if (!senalar) return;
+    setValidationError(motivo);
+    if (!motivo) setSenalar(false);
+  }, [senalar, motivo]); // eslint-disable-line
+  const invalida = (mal) => (senalar && mal ? { 'aria-invalid': 'true' } : {});
+  const sinCubrir = (rel) => faltaCustodia && uncoveredApplicants.some(a =>
+    [rel.applicant_person_id, rel.person_id_b, rel.to_person_id].includes(a.person_id || a._uid));
+
   const handleNext = () => {
-    if (relations.length > 0 && !validationOk) return;
+    if (relations.length > 0 && !validationOk) {
+      // Solo lectura: aquí ya no se puede arreglar nada, así que se sigue sin guardar.
+      if (locked && !onUnlock) { onNext(null); return; }
+      // Protegido: no falta una casilla, falta pulsar «Editar».
+      if (locked) { setHighlightEdit(true); setTimeout(() => setHighlightEdit(false), 600); }
+      setSenalar(true);
+      llevarALoQueFalta(locked ? '[data-e2e="paso-bloqueado"]' : listas.faltan ? '[data-e2e="listas-no-cargadas"]' : null);
+      return;
+    }
     // ── UNA DECLARACIÓN, UNA FILA (DL-S45, decisión de Diego 2026-08-21) ─────────────
     // Aquí se empujaba ADEMÁS la fila INVERTIDA de cada par de hermanos nuevo, con el
     // motivo escrito «so both children can query their siblings». Eso era el modelo de
@@ -228,8 +255,7 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
         <p style={{ color: 'var(--muted)' }}>{t('step3.subtitle')}</p>
       </div>
 
-      <StepNav position="top" onBack={handleBack} onNext={handleNext} savePending={savePending}
-        nextDisabled={!locked && relations.length > 0 && !validationOk} />
+      <StepNav position="top" onBack={handleBack} onNext={handleNext} savePending={savePending} />
 
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
 
@@ -245,7 +271,7 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
         <div className={faltaCustodia ? 'field-error mb-3' : 'mb-3'} data-testid="aviso-custodia"
           style={faltaCustodia ? undefined : { color: 'var(--muted)', fontSize: '0.9rem' }}>
           <i className={`bi ${faltaCustodia ? 'bi-exclamation-triangle-fill' : 'bi-info-circle'} me-2`} />
-          {uncoveredApplicants.map(a => [a.first_name, a.last_name].filter(Boolean).join(' ') || t('applicant.unnamed')).join(', ')}
+          {nombresSinCubrir}
           {': '}{t(faltaCustodia ? 'error.custodial_required' : 'step3.custodia_del_otro_tutor')}
         </div>
       )}
@@ -286,7 +312,8 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
                 <strong style={{ color: 'var(--teal-dk)' }}>{gName}</strong>
                 <span style={{ color: 'var(--muted)' }}>{t('relation.is_of')}</span>
                 <select
-                  className="form-select form-select-sm"
+                  {...invalida(!rel.relation_type_id)}
+                  className={'form-select form-select-sm' + (senalar && !rel.relation_type_id ? ' is-invalid' : '')}
                   style={{ width: 'auto', minWidth: 170 }}
                   value={rel.relation_type_id}
                   onChange={e => updateRelation(idx, { relation_type_id: e.target.value })}
@@ -301,7 +328,8 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
               </div>
               <div className="d-flex gap-4 mt-3">
                 <div className="form-check mb-0">
-                  <input type="checkbox" className="form-check-input"
+                  <input type="checkbox" {...invalida(sinCubrir(rel))}
+                    className={'form-check-input' + (senalar && sinCubrir(rel) ? ' is-invalid' : '')}
                     id={`custodial_${idx}`}
                     checked={rel.is_custodial}
                     onChange={e => updateRelation(idx, { is_custodial: e.target.checked })} />
@@ -310,7 +338,8 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
                   </label>
                 </div>
                 <div className="form-check mb-0">
-                  <input type="checkbox" className="form-check-input"
+                  <input type="checkbox" {...invalida(sinCubrir(rel))}
+                    className={'form-check-input' + (senalar && sinCubrir(rel) ? ' is-invalid' : '')}
                     id={`pickup_${idx}`}
                     checked={rel.is_pick_up_authorized}
                     onChange={e => updateRelation(idx, { is_pick_up_authorized: e.target.checked })} />
@@ -340,7 +369,8 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
                     <strong style={{ color: 'var(--teal-dk)' }}>{nameA}</strong>
                     <span style={{ color: 'var(--muted)' }}>{t('relation.is_of')}</span>
                     <select
-                      className="form-select form-select-sm"
+                      {...invalida(!rel.relation_type_id)}
+                      className={'form-select form-select-sm' + (senalar && !rel.relation_type_id ? ' is-invalid' : '')}
                       style={{ width: 'auto', minWidth: 170 }}
                       value={rel.relation_type_id}
                       onChange={e => updateRelation(idx, { relation_type_id: e.target.value })}
@@ -366,11 +396,10 @@ export default function Step3Relations({ onNext, onBack, locked, onUnlock, saveP
         <button className="btn-secondary-kis" onClick={handleBack}>
           <i className="bi bi-arrow-left me-1" /> {t('nav.back')}
         </button>
-        {/* WPERF-1 (criterios 1+2): no se bloquea por save en vuelo; solo gatea por validación. */}
+        {/* WPERF-1 (criterios 1+2): no se bloquea por save en vuelo; si falta algo, lo dice al pulsarlo. */}
         <button
           className="btn-primary-kis"
           onClick={handleNext}
-          disabled={!locked && relations.length > 0 && !validationOk}
         >
           {t('nav.continue')} <i className="bi bi-arrow-right ms-1" />
         </button>

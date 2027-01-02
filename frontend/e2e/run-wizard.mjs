@@ -12071,9 +12071,125 @@ async function caminoSegundoTutorSinCustodia(page, base) {
     if (!await irAVinculos(c, page)) return c
     await dejarSinCustodia()
     const uno = await leer()
-    c.afirmar('(4) con un solo tutor se sigue exigiendo: en rojo y sin poder continuar',
-      uno.rojo && uno.botones > 0 && uno.apagados === uno.botones, JSON.stringify(uno))
+    await page.locator(BTN_SIGUIENTE).last().click()
+    await page.waitForTimeout(600)
+    c.afirmar('(4) con un solo tutor se sigue exigiendo: en rojo, y «Continuar» no pasa de paso',
+      uno.rojo && uno.botones > 0 && uno.apagados === 0 && (await dondeEstoy(page)) === 2,
+      JSON.stringify(uno) + ` paso ${await dondeEstoy(page)}`)
   } finally { scenario.tutorUnico = false }
+  return c
+}
+
+/**
+ * «CONTINUAR» LLEVA A LO QUE FALTA. En un teléfono el motivo salía arriba y la casilla quedaba varias
+ * pantallas más abajo; y en los vínculos el botón salía apagado sin decir por qué. Se mide con el ancho de un
+ * móvil: la casilla señalada tiene que acabar A LA VISTA (ANCLA: si antes de pulsar ya se veía, no mediría nada).
+ */
+async function caminoContinuarLlevaALoQueFalta(page, base) {
+  const c = new Camino('continuar-lleva-a-lo-que-falta')
+  /** ¿Se ve entera, por debajo de la franja fija de arriba? */
+  const aLaVista = (sel) => page.evaluate((s) => {
+    const franja = document.querySelector('.wizard-sticky-top')
+    const techo = franja ? Math.max(0, franja.getBoundingClientRect().bottom) : 0
+    return [...document.querySelectorAll(s)].some(n => {
+      const r = n.getBoundingClientRect()
+      return r.height > 0 && r.top >= techo - 1 && r.bottom <= window.innerHeight + 1
+    })
+  }, sel)
+  const esperarVista = async (sel) => {
+    const t0 = Date.now()
+    while (Date.now() - t0 < 4000) { if (await aLaVista(sel)) return true; await page.waitForTimeout(150) }
+    return false
+  }
+  /** Hasta que el desplazamiento suave termina: medir antes mide el camino. */
+  const quieto = async () => {
+    let y = -1
+    for (let i = 0; i < 30; i++) {
+      const ahora = await page.evaluate(() => window.scrollY)
+      if (ahora === y) return
+      y = ahora
+      await page.waitForTimeout(150)
+    }
+  }
+  const MAL = '.wizard-body [aria-invalid="true"]'
+  const senaladas = () => page.locator(MAL).count()
+  const estado = async () => `paso ${await dondeEstoy(page)}, señaladas ${await senaladas()}, `
+    + `scroll ${await page.evaluate(() => window.scrollY)}, dice «${await quejaDelWizard(page)}»`
+  const franja = () => page.locator('.wizard-sticky-top').innerText()
+  await page.setViewportSize({ width: 390, height: 780 })
+  scenario.stage = 'hasta_preguntas'
+  scenario.tutorUnico = true
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    if (!await irAVinculos(c, page)) return c
+    c.evidencia.elementos = (await page.evaluate(sondaPantalla)).pasos
+
+    // ── Vínculos: ninguna custodia declarada ──
+    for (const sel of await page.$$('.kis-card select.form-select-sm')) {
+      const valores = await sel.$$eval('option', (os) => os.map(o => o.value).filter(Boolean))
+      if (valores.length) await sel.selectOption(valores[0])
+    }
+    for (const x of await page.$$('input[id^="custodial_"], input[id^="pickup_"]')) if (await x.isChecked()) await x.uncheck()
+    await page.waitForTimeout(200)
+    c.afirmar('(1) antes de pulsar no se señala nada', !(await senaladas()), await estado())
+    await page.locator(BTN_SIGUIENTE).last().click()
+    c.afirmar('(2) en los vínculos la casilla que falta acaba a la vista, sin pasar de paso',
+      await esperarVista('input[id^="custodial_"][aria-invalid="true"]') && (await dondeEstoy(page)) === 2, await estado())
+    await quieto()
+    c.afirmar('(3) y arriba se dice por qué', /custodia|custody/i.test(await franja()), await franja())
+    for (const x of await page.$$('input[id^="custodial_"]')) await x.check()
+    await page.waitForTimeout(300)
+    c.afirmar('(4) al marcarla se van la señal y el motivo',
+      !(await senaladas()) && !/custodia|custody/i.test(await franja()), await estado())
+
+    // ── Personas: el tutor borra su teléfono y pulsa desde abajo del todo ──
+    await (await page.$('button.btn-secondary-kis:not(:has(i.bi-pencil))')).click()
+    await page.waitForTimeout(400)
+    await desbloquear(page)
+    await page.waitForTimeout(300)
+    const TEL = '.dynamic-section input[type=tel]'
+    await page.locator(TEL).first().fill('')
+    await page.locator(BTN_SIGUIENTE).last().scrollIntoViewIfNeeded()
+    await quieto()
+    c.afirmar('ANCLA · desde el botón de abajo el teléfono no se ve', !(await aLaVista(TEL)), await estado())
+    await page.locator(BTN_SIGUIENTE).last().click()
+    c.afirmar('(5) en personas el teléfono que falta acaba señalado y a la vista',
+      await esperarVista(TEL + '[aria-invalid="true"]') && (await dondeEstoy(page)) === 1, await estado())
+    await quieto()
+    c.afirmar('(6) con el cursor dentro', await page.evaluate(() => document.activeElement?.type === 'tel'), await estado())
+    await page.keyboard.type('612345678')
+    c.afirmar('(7) y al escribir se quita la señal', !(await page.locator(TEL + '[aria-invalid="true"]').count()), await estado())
+    await esperarSilencioDeRed(15000, 800)
+
+    // ── Revisión: sin marcar las aceptaciones ──
+    scenario.stage = 'lista_para_enviar'
+    await page.goto('about:blank')
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForSelector('#consent_gdpr', { timeout: 15000 })
+    await page.locator('button.btn-primary-kis:has(i.bi-send)').last().click()
+    c.afirmar('(8) al enviar sin aceptar se señala la primera casilla, se ve, y no se envía',
+      await esperarVista('#consent_gdpr[aria-invalid="true"]') && !llamadas('submitEnrollmentSession').length, await estado())
+    await esperarSilencioDeRed(15000, 800)
+
+    // ── Consentimientos (paso 9): el error sale al pie y el botón también está arriba ──
+    scenario.stage = 'firma'
+    scenario.aterrizarEnGdpr = true
+    await page.goto('about:blank')
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForTimeout(LATENCY + 1200)
+    if (!c.afirmar('se llega a los consentimientos', (await dondeEstoy(page)) === 8, await estado())) return c
+    for (const x of await page.$$('.wizard-body input[id^="consent_"]')) if (await x.isChecked()) await x.uncheck()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.locator('.wizard-body ' + BTN_SIGUIENTE).first().click()
+    c.afirmar('(9) en los consentimientos se lleva a la obligatoria sin marcar',
+      await esperarVista('input[id^="consent_"][aria-invalid="true"]') && (await dondeEstoy(page)) === 8, await estado())
+    c.evidencia.llamadas = calls.length
+    await esperarSilencioDeRed(15000, 800)
+  } finally {
+    scenario.tutorUnico = false
+    scenario.aterrizarEnGdpr = false
+    scenario.stage = 'hasta_preguntas'
+  }
   return c
 }
 
@@ -14507,6 +14623,7 @@ const CAMINOS = [
   { nombre: 'editar-vinculo-guardado', fn: caminoEditarVinculoGuardado,
     minLlamadas: 1, minElementos: 11 },
   { nombre: 'segundo-tutor-sin-custodia', fn: caminoSegundoTutorSinCustodia, minLlamadas: 1, minElementos: 2 },
+  { nombre: 'continuar-lleva-a-lo-que-falta', fn: caminoContinuarLlevaALoQueFalta, minLlamadas: 1, minElementos: 11 },
   { nombre: 'el-resumen-se-lee', fn: caminoElResumenSeLee, minLlamadas: 1, minElementos: 11 },
   { nombre: 'aviso-de-vinculo-señala-donde-es', fn: caminoAvisoDeVinculoSeñalaDondeEs,
     minLlamadas: 0, minElementos: 11 },

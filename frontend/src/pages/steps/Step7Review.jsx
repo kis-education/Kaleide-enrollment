@@ -19,6 +19,7 @@ import { obligatoriasSinContestar, respuestasQueSePasan } from '../../shared/QbS
 import { CONSENT_TEXTS } from '../../consentTexts';
 import * as log from '../../logger';
 import { tokenDeRecaptcha } from '../../lib/recaptcha';
+import { llevarALoQueFalta } from '../../lib/llevarALoQueFalta';
 import { COUNTRIES } from '../../constants/countries';
 import { importeLegible } from '../../utils/dinero'; // v1177: EL único formateador de importes
 
@@ -673,6 +674,10 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
   // (`yaVerificado`), que además es obligatorio: `markStepUpFresh` es asíncrono y su efecto
   // todavía no se ve en la misma vuelta.
   const [pidiendoCodigo, setPidiendoCodigo] = useState(false);
+  // Las dos aceptaciones legales se señalan al pulsar «Enviar», no antes.
+  const [senalarCasillas, setSenalarCasillas] = useState(false);
+  const casilla = (marcada) => (senalarCasillas && !marcada
+    ? { className: 'form-check-input is-invalid', 'aria-invalid': 'true' } : { className: 'form-check-input' });
   // UX-1: eleva el aviso de validación (consents/recaptcha) a la zona sticky superior.
   useEffect(() => { setValidationError(err); }, [err, setValidationError]);
   useEffect(() => () => setValidationError(''), [setValidationError]);
@@ -684,14 +689,20 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
     const yaVerificado = !!(opciones && opciones.yaVerificado === true);
     if (obligatoriasQueFaltan.length) {
       setErr(t('step5.required_missing', { n: obligatoriasQueFaltan.length }));
+      llevarALoQueFalta('[data-e2e="repaso-obligatorias"]');
       return;
     }
     if (respuestasLargas.length) {
       setErr(t('step5.words_over_n', { n: respuestasLargas.length }));
+      llevarALoQueFalta('[data-e2e="repaso-respuestas-largas"]');
       return;
     }
-    if (!consentGdpr)  { setErr(t('error.consent_required')); return; }
-    if (!consentLegal) { setErr(t('error.consent_required')); return; }
+    if (!consentGdpr || !consentLegal) {
+      setErr(t('error.consent_required'));
+      setSenalarCasillas(true);
+      llevarALoQueFalta();
+      return;
+    }
 
     // ②27 — ANTES de asumir el envío y navegar: si la ventana del código de un solo uso se
     // agotó, el servidor va a rechazar el envío. Se pide el código aquí, donde la familia
@@ -1225,7 +1236,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
               <p className="consent-text"><strong>EN:</strong> {CONSENT_TEXTS.gdpr.en}</p>
               <p className="consent-text"><strong>ES:</strong> {CONSENT_TEXTS.gdpr.es}</p>
               <div className="form-check">
-                <input type="checkbox" className="form-check-input" id="consent_gdpr"
+                <input type="checkbox" {...casilla(consentGdpr)} id="consent_gdpr"
                   checked={consentGdpr} onChange={e => setConsentGdpr(e.target.checked)} />
                 <label className="form-check-label fw-semibold" htmlFor="consent_gdpr">
                   {t('consent.gdpr_accept')}
@@ -1237,7 +1248,7 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
               <p className="consent-text"><strong>EN:</strong> {CONSENT_TEXTS.legal.en}</p>
               <p className="consent-text"><strong>ES:</strong> {CONSENT_TEXTS.legal.es}</p>
               <div className="form-check">
-                <input type="checkbox" className="form-check-input" id="consent_legal"
+                <input type="checkbox" {...casilla(consentLegal)} id="consent_legal"
                   checked={consentLegal} onChange={e => setConsentLegal(e.target.checked)} />
                 <label className="form-check-label fw-semibold" htmlFor="consent_legal">
                   {t('consent.legal_accept')}

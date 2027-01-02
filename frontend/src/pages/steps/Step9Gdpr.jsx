@@ -227,7 +227,9 @@ export default function Step9Gdpr({ onAdvance, onBack, resumeToken, signerCtx, l
           <div key={c.id} className="consent-block" style={{ borderBottom: '1px solid var(--bg)', paddingBottom: 12, marginBottom: 12 }}>
             <p style={{ fontSize: '0.86rem', color: 'var(--text)', marginBottom: 8 }}>{c.text[lang]}</p>
             <div className="form-check">
-              <input type="checkbox" className="form-check-input" id={'consent_' + c.id} ref={aMedias(c)}
+              <input type="checkbox" id={'consent_' + c.id} ref={aMedias(c)}
+                className={'form-check-input' + (err && c.blocking && !genState[c.id] ? ' is-invalid' : '')}
+                aria-invalid={err && c.blocking && !genState[c.id] ? 'true' : undefined}
                 checked={!!genState[c.id]} onChange={() => toggleGen(c.id)} />
               <label className="form-check-label fw-semibold" htmlFor={'consent_' + c.id} style={{ fontSize: '0.85rem' }}>
                 {c.label[lang]}{c.blocking && <span style={{ color: '#c0392b' }}> *</span>}

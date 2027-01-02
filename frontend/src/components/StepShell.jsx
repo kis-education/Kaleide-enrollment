@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useWizard } from '../context/WizardContext';
 import StepNav from './StepNav';
 import LockedBanner from './LockedBanner';
+import { llevarALoQueFalta } from '../lib/llevarALoQueFalta';
 
 /**
  * STEP-FRAMEWORK (Diego 2026-06-11) — CHASIS ÚNICO de un paso del wizard.
@@ -64,11 +65,14 @@ export default function StepShell({
     preload.forEach(fn => { try { fn(); } catch { /* best-effort */ } });
   }, []); // eslint-disable-line
 
+  // El error sale al pie y el botón está también arriba: si el paso se niega, se lleva a donde se ve.
+  const continuar = (e) => { onNext(e); if (!locked) llevarALoQueFalta(); };
+
   const nav = (position) => (
     <StepNav
       position={position}
       onBack={onBack}
-      onNext={onNext}
+      onNext={continuar}
       nextDisabled={nextDisabled}
       nextHint={nextHint}
       nextLabel={nextLabel}
@@ -101,7 +105,7 @@ export default function StepShell({
       </div>
 
       {error && (
-        <div className="field-error mt-2 p-2 rounded" role="alert" aria-live="assertive" style={{ background: '#ffeaea' }}>
+        <div className="field-error mt-2 p-2 rounded" role="alert" aria-live="assertive" data-e2e="error-del-paso" style={{ background: '#ffeaea' }}>
           {error}
         </div>
       )}

@@ -7,6 +7,7 @@ import StepSkeleton from '../../components/StepSkeleton';
 import StepNav from '../../components/StepNav';
 import QbSetRenderer from '../../shared/QbSetRenderer';
 import { obligatoriasSinContestar, respuestasDeCadaCual, respuestasQueSePasan } from '../../shared/QbSetRenderer/piezas';
+import { llevarALoQueFalta } from '../../lib/llevarALoQueFalta';
 import * as log from '../../logger';
 
 export default function Step5Questions({ onNext, onBack, locked, onUnlock, savePending }) {
@@ -125,8 +126,7 @@ export default function Step5Questions({ onNext, onBack, locked, onUnlock, saveP
   }, [senalar, faltan.length, pasadas.length]); // eslint-disable-line
   const senalarLoQueFalta = () => {
     setSenalar(true);
-    setTimeout(() => document.querySelector('[data-e2e="obligatoria-sin-contestar"], [data-e2e="pasa-del-tope"]')
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    llevarALoQueFalta();
   };
 
   const handleBack = () => {
