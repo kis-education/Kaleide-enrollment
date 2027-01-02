@@ -99,7 +99,7 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createDispatcher, buildHydrate, FIXTURE, RESPUESTA_GUARDADA, DOCUMENTOS_GUARDADOS, DOCUMENTOS_SIN_DESCRIPCION } from './mock-backend.mjs'
+import { createDispatcher, buildHydrate, FIXTURE, TEXTOS_LARGOS, RESPUESTA_GUARDADA, DOCUMENTOS_GUARDADOS, DOCUMENTOS_SIN_DESCRIPCION } from './mock-backend.mjs'
 import { sonda, aplicarSonda, porQueNoHaySondas, KMS_REPO } from './sondas-kms.mjs'
 
 const HERE     = dirname(fileURLToPath(import.meta.url))
@@ -12290,6 +12290,118 @@ async function caminoElResumenSeLee(page, base) {
 }
 
 /**
+ * Lo que está pintado y no cabe: se sale de la pantalla, o del recuadro que lo contiene. Lo que vive en una
+ * caja que se desplaza o que recorta a propósito (la tira de pasos) no cuenta. El canario acredita la medida.
+ */
+const sondaDeLoQueNoCabe = () => {
+  const ancho = document.documentElement.clientWidth
+  const recorta = (n) => getComputedStyle(n).overflowX !== 'visible'
+  const mide = () => {
+    const mal = []
+    const textos = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let t = textos.nextNode(); t; t = textos.nextNode()) {
+      if (!t.data.trim() || !t.parentElement || /^(SCRIPT|STYLE|OPTION)$/.test(t.parentElement.tagName)) continue
+      const rango = document.createRange()
+      rango.selectNodeContents(t)
+      const r = rango.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      let izq = 0, der = ancho, vale = true
+      for (let n = t.parentElement; n && n !== document.body; n = n.parentElement) {
+        if (recorta(n)) { vale = false; break }
+        if (n.matches('.kis-card, .toast-msg, button')) {
+          const k = n.getBoundingClientRect()
+          izq = Math.max(izq, k.left); der = Math.min(der, k.right)
+        }
+      }
+      if (vale && (r.left < izq - 1 || r.right > der + 1)) {
+        mal.push(`«${t.data.trim().slice(0, 40)}» ${Math.round(Math.max(r.right - der, izq - r.left))} px`)
+      }
+      // Una palabra corriente partida en dos renglones («escol|ar») tampoco: eso no es caber.
+      for (const p of t.data.matchAll(/(?<!\S)\p{L}{2,12}(?!\S)/gu)) {
+        const trozo = document.createRange()
+        trozo.setStart(t, p.index); trozo.setEnd(t, p.index + p[0].length)
+        if (new Set([...trozo.getClientRects()].map(k => Math.round(k.top))).size > 1) mal.push(`«${p[0]}» partida en dos`)
+      }
+    }
+    for (const n of document.querySelectorAll('.kis-card, .toast-msg')) {
+      const r = n.getBoundingClientRect()
+      if (r.width && (r.left < 0 || r.right > ancho + 1)) mal.push(`el recuadro «${n.innerText.trim().slice(0, 30)}» ${Math.round(Math.max(r.right - ancho, -r.left))} px`)
+    }
+    return mal
+  }
+  const canario = document.createElement('div')
+  canario.textContent = 'x'.repeat(400)
+  canario.style.overflowWrap = 'normal'
+  document.body.appendChild(canario)
+  const loVe = mide().some(m => m.includes('xxxx'))
+  canario.remove()
+  return { ciega: !loVe, mal: mide(), deMas: document.documentElement.scrollWidth - ancho }
+}
+
+/** todo-cabe-en-un-telefono — ninguna pantalla pinta por fuera un correo, un apellido o un fichero largos. */
+async function caminoTodoCabeEnUnTelefono(page, base) {
+  const c = new Camino('todo-cabe-en-un-telefono')
+  const ATRAS = 'button.btn-secondary-kis:not(:has(i.bi-pencil))'
+  const mirar = async (donde) => {
+    const r = await page.evaluate(sondaDeLoQueNoCabe)
+    if (r.ciega) { c.fallos.push(`MEDICIÓN CIEGA en ${donde}: la sonda no ve ni su canario`); return }
+    c.afirmar(`cabe en un teléfono: ${donde}`, !r.mal.length && r.deMas <= 1,
+      `la página se pasa ${r.deMas} px; por fuera: ${[...new Set(r.mal)].slice(0, 6).join(' · ') || 'nada con texto'}`)
+  }
+  await page.setViewportSize({ width: 360, height: 740 })
+  scenario.textosLargos = true
+  try {
+    await rellenarPortada(page, base, TEXTOS_LARGOS.correo)
+    await mirar('el enlace enviado')
+    scenario.stage = 'lista_para_enviar'
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    await page.waitForTimeout(LATENCY + 700)
+    for (let i = 6; i >= 0; i--) {
+      if (!c.afirmar(`se llega al paso ${i + 1}`, await dondeEstoy(page) === i, `índice ${await dondeEstoy(page)}`)) return c
+      c.evidencia.elementos = Math.max(c.evidencia.elementos || 0, await page.evaluate(() => document.body.innerText.split('\n').length))
+      await mirar(`el paso ${i + 1}`)
+      if (i === 6) {
+        const filas = await page.$$eval('.review-row', ns => ns.map(n => n.children[1].getBoundingClientRect().top >= n.children[0].getBoundingClientRect().bottom))
+        if (!filas.length) { c.fallos.push('MEDICIÓN CIEGA: el repaso ya no tiene filas `.review-row`'); return c }
+        c.afirmar('en el repaso cada dato va debajo de su rótulo, a todo lo ancho', filas.every(Boolean),
+          `${filas.filter(f => !f).length} de ${filas.length} filas van al lado, en una columna estrecha`)
+      }
+      if (i < 6) {
+        const editar = await page.$(BTN_EDITAR)
+        if (editar) { await editar.click(); await page.waitForTimeout(250); await mirar(`el paso ${i + 1}, para corregirlo`) }
+      }
+      if (i === 5) {
+        // El aviso que sale abajo unos segundos: el de un texto pegado que no cabe entero.
+        const caja = page.locator('[maxlength]').first()
+        if (!await caja.count()) { c.fallos.push('MEDICIÓN CIEGA: el paso 6 ya no tiene una casilla con tope'); return c }
+        await caja.evaluate(n => {
+          const dt = new DataTransfer(); dt.setData('text/plain', 'palabra '.repeat(60))
+          n.focus()
+          n.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+        })
+        const sale = await page.waitForSelector('.toast-msg', { timeout: 4000 }).then(() => true, () => false)
+        if (!c.afirmar('sale el aviso de abajo', sale, 'no se pintó ningún `.toast-msg`')) return c
+        await page.waitForTimeout(400)
+        await mirar('el aviso de abajo')
+      }
+      if (i > 0) { await page.click(ATRAS); await page.waitForTimeout(500) }
+    }
+    scenario.stage = 'firma'
+    for (const alNueve of [false, true]) {
+      scenario.aterrizarEnGdpr = alNueve
+      if (!await entrarPorElEnlace(c, page, base)) return c
+      await page.waitForTimeout(LATENCY + 900)
+      await mirar(`el paso ${await dondeEstoy(page) + 1} (firma)`)
+    }
+  } finally {
+    await esperarSilencioDeRed(15000, 800)
+    scenario.textosLargos = false
+    scenario.aterrizarEnGdpr = false
+  }
+  return c
+}
+
+/**
  * Lleva al paso de Vínculos (índice 2) desde donde sea que haya aterrizado, y lo
  * desbloquea. Mismo bucle y mismo botón que `caminoAvisoDeVinculoSeñalaDondeEs` — no se
  * inventa navegación nueva.
@@ -14761,6 +14873,7 @@ const CAMINOS = [
   { nombre: 'segundo-tutor-sin-custodia', fn: caminoSegundoTutorSinCustodia, minLlamadas: 1, minElementos: 2 },
   { nombre: 'continuar-lleva-a-lo-que-falta', fn: caminoContinuarLlevaALoQueFalta, minLlamadas: 1, minElementos: 11 },
   { nombre: 'el-resumen-se-lee', fn: caminoElResumenSeLee, minLlamadas: 1, minElementos: 11 },
+  { nombre: 'todo-cabe-en-un-telefono', fn: caminoTodoCabeEnUnTelefono, minLlamadas: 2, minElementos: 11 },
   { nombre: 'aviso-de-vinculo-señala-donde-es', fn: caminoAvisoDeVinculoSeñalaDondeEs,
     minLlamadas: 0, minElementos: 11 },
   // DL-E49 §4/§9 — la familia AVISA al tutor que acaba de declarar (pedido por Diego).

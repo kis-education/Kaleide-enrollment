@@ -490,8 +490,8 @@ function SectionCard({ title, icon, children }) {
 function DataRow({ label, value }) {
   if (value === null || value === undefined || value === '' || value === false) return null;
   return (
-    <div style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)' }}>
-      <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{label}</span>
+    <div className="review-row">
+      <span className="review-label">{label}</span>
       <span style={{ color: 'var(--text)', fontWeight: 500 }}>{String(value)}</span>
     </div>
   );
@@ -849,8 +849,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
           const emailTypeValue = e.email_type_id || e.type;
           const typeLabel = resolverTipoConCatalogo_(emailTypeValue, lookups.emailTypes, translateEmailType);
           return (
-            <div key={ei} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'center' }}>
-              <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('contact.email')}</span>
+            <div key={ei} className="review-row">
+              <span className="review-label">{t('contact.email')}</span>
               <span style={{ color: 'var(--text)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {addr}
                 {typeLabel              && <Chip>{typeLabel}</Chip>}
@@ -867,8 +867,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
           const phoneTypeValue = ph.phone_type_id || ph.phone_nr_type_id;
           const typeLabel = resolverTipoConCatalogo_(phoneTypeValue, lookups.phoneNrTypes, translatePhoneType);
           return (
-            <div key={pi} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'center' }}>
-              <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('contact.phone')}</span>
+            <div key={pi} className="review-row">
+              <span className="review-label">{t('contact.phone')}</span>
               <span style={{ color: 'var(--text)', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {num}
                 {typeLabel                  && <Chip>{typeLabel}</Chip>}
@@ -902,13 +902,13 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
         <DataRow label={t('field.start_date')}    value={fechaLegible(email?.desired_start_date, i18n.language)} />
         {(a.previous_schools || []).map((s, si) => (
           <div key={si} style={{ padding: '8px 0 4px', borderBottom: '1px solid var(--bg)' }}>
-            <div style={{ display: 'flex', gap: 12, fontSize: '0.88rem' }}>
-              <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('applicant.prev_school')} {si + 1}</span>
+            <div className="review-row" style={{ padding: 0, border: 0 }}>
+              <span className="review-label">{t('applicant.prev_school')} {si + 1}</span>
               <span style={{ color: 'var(--text)', fontWeight: 500 }}>{s.school_name || '—'}</span>
             </div>
             {(s.from_year || s.to_year) && (
-              <div style={{ display: 'flex', gap: 12, fontSize: '0.84rem', marginTop: 2 }}>
-                <span style={{ minWidth: 170, flexShrink: 0 }} />
+              <div className="review-row" style={{ padding: 0, border: 0, fontSize: '0.84rem', marginTop: 2 }}>
+                <span className="review-label" />
                 <span style={{ color: 'var(--muted)' }}>
                   {s.from_year && `${t('field.from_year')}: ${s.from_year}`}
                   {s.from_year && s.to_year && ' · '}
@@ -919,8 +919,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
               </div>
             )}
             {(s.education_level_description || s.language_of_instruction) && (
-              <div style={{ display: 'flex', gap: 12, fontSize: '0.84rem', marginTop: 2 }}>
-                <span style={{ minWidth: 170, flexShrink: 0 }} />
+              <div className="review-row" style={{ padding: 0, border: 0, fontSize: '0.84rem', marginTop: 2 }}>
+                <span className="review-label" />
                 <span style={{ color: 'var(--muted)' }}>
                   {s.education_level_description && `${t('field.edu_level_desc')}: ${s.education_level_description}`}
                   {s.education_level_description && s.language_of_instruction && ' · '}
@@ -1047,8 +1047,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                   </p>
                 )}
                 {(h.allergies || []).length > 0 && (
-                  <div style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'flex-start' }}>
-                    <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('health.allergies')}</span>
+                  <div className="review-row">
+                    <span className="review-label">{t('health.allergies')}</span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {h.allergies.map((a, ai) => {
                         const label = a.label || resolveLabel(lookups.allergies, a.food_allergy_id);
@@ -1062,8 +1062,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                   </div>
                 )}
                 {(h.dietary || []).length > 0 && (
-                  <div style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'flex-start' }}>
-                    <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('health.dietary')}</span>
+                  <div className="review-row">
+                    <span className="review-label">{t('health.dietary')}</span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {h.dietary.map((d, di) => {
                         const label = d.label || resolveLabel(lookups.dietary, d.diet_id);
@@ -1077,8 +1077,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                   </div>
                 )}
                 {(h.medical || []).length > 0 && (
-                  <div style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'flex-start' }}>
-                    <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('health.medical')}</span>
+                  <div className="review-row">
+                    <span className="review-label">{t('health.medical')}</span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {h.medical.map((m, mi) => {
                         const label = m.label || resolveLabel(lookups.medical, m.medical_condition_id);
@@ -1094,8 +1094,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                 {/* Apoyo educativo — mismas dos partes que en el paso 4 (necesidades / apoyos),
                     con sus mismos rótulos: aquí no se inventa ninguna etiqueta nueva. */}
                 {(h.conditions || []).length > 0 && (
-                  <div style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'flex-start' }}>
-                    <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('neae.review_conditions')}</span>
+                  <div className="review-row">
+                    <span className="review-label">{t('neae.review_conditions')}</span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {h.conditions.map((c, ci) => {
                         // La situación del diagnóstico va pegada a la etiqueta: sin ella,
@@ -1114,8 +1114,8 @@ export default function Step7Review({ onBack, onAdvanceToSigning, canAdvanceToSi
                   </div>
                 )}
                 {(h.supports || []).length > 0 && (
-                  <div style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: '0.88rem', borderBottom: '1px solid var(--bg)', alignItems: 'flex-start' }}>
-                    <span style={{ color: 'var(--muted)', minWidth: 170, flexShrink: 0 }}>{t('neae.review_supports')}</span>
+                  <div className="review-row">
+                    <span className="review-label">{t('neae.review_supports')}</span>
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {h.supports.map((s, si) => {
                         const label = t('neae.sup.' + s.support_type, { defaultValue: s.support_type });

@@ -473,18 +473,16 @@ body {
 }
 .review-row {
   display: flex;
+  align-items: flex-start;
   gap: 12px;
-  padding: 6px 0;
-  font-size: 0.9rem;
+  padding: 5px 0;
+  font-size: 0.88rem;
+  border-bottom: 1px solid var(--bg);
 }
 .review-label {
   color: var(--muted);
-  min-width: 180px;
+  width: 170px;
   flex-shrink: 0;
-}
-.review-value {
-  color: var(--text);
-  font-weight: 500;
 }
 
 /* Disclaimer box */
@@ -631,7 +629,7 @@ body {
     gap: 2px;
   }
   .review-label {
-    min-width: unset;
+    width: auto;
     font-size: 0.78rem;
   }
 }
@@ -687,6 +685,17 @@ body {
     font-size: 0.9rem;
     padding: 4px 12px;
   }
+}
+
+/* ★ LO QUE NO CABE SE PARTE, NO SE SALE (drenaje `:08` v3162): un correo, un apellido o un nombre de fichero
+   largos se pintaban por fuera del recuadro y de la pantalla de un teléfono. `anywhere` y no `break-word`: es el
+   que además deja encoger una columna a su sitio. Un botón no se parte por la mitad de una palabra.
+   Red: recorrido `todo-cabe-en-un-telefono`. */
+body { overflow-wrap: anywhere; }
+button { overflow-wrap: normal; }
+table { overflow-wrap: break-word; }   /* la de pagos ya se desplaza en su caja: partir «escolar» no ayuda */
+@media (max-width: 575px) {
+  .toast-container { left: 16px; right: 16px; width: auto; }
 }
 
 /* ★ EN UN iPHONE, PULSAR UNA CASILLA NO AGRANDA LA PANTALLA (drenaje `:08` v3132). Safari se acerca solo

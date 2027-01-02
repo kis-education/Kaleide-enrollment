@@ -235,6 +235,21 @@ function repartoPorHijoDoble_() {
     { applicant_person_id: FIXTURE.applicant2Id, payers: de(20, 80) }] }
 }
 
+/** Un correo, un apellido y un nombre de fichero sin ningún espacio donde partirlos: lo que se sale de la
+ *  pantalla en un teléfono (palanca `textosLargos`). Sin ella, la hidratación sale tal cual. */
+export const TEXTOS_LARGOS = {
+  correo:   'nombre.apellidoprimero.apellidosegundo.e2e@universidad-de-las-palmas.example.invalid',
+  apellido: 'Fernandezdecordobaygonzalezdelascasasruizdehuidobro',
+  fichero:  'certificado_de_empadronamiento_colectivo_2026_escaneado_definitivo_v3.pdf',
+};
+function conTextosLargos_(scenario, respuesta) {
+  if (!scenario.textosLargos) return respuesta;
+  return JSON.parse(JSON.stringify(respuesta)
+    .replaceAll(FIXTURE.emailKnown, TEXTOS_LARGOS.correo)
+    .replaceAll('PruebaE2E', TEXTOS_LARGOS.apellido)
+    .replaceAll('doc-e2e.pdf', TEXTOS_LARGOS.fichero));
+}
+
 /**
  * Lo que el servidor devuelve de los permisos YA contestados: cada uso de imagen con su clave. `juntos`
  * es la forma de un KMS anterior, que mandaba los cuatro usos bajo su tipo.
@@ -1287,7 +1302,7 @@ export function createDispatcher(scenario, record) {
       // `fetchLookups` por el mismo motivo escrito arriba: aplicado a uno solo, la pantalla
       // se sirve del otro y la comprobación pasa EN VACÍO.
       const _cat = scenario.catalogosMode === 'caido' ? {} : lookupsSegunEscenario_(scenario);
-      return { ok: true, ...h, lookups: _cat, ...conVentana };
+      return conTextosLargos_(scenario, { ok: true, ...h, lookups: _cat, ...conVentana });
     },
     // ⛔ EL PULSO ES UNA LECTURA. No toca la marca ni por asomo: si la extendiera, una
     // pestaña abandonada se quedaría viva sola, que es SEC-STEPUP (#55). El recorrido
