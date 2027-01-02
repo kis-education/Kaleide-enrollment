@@ -44,6 +44,8 @@
   "step1.verified": "Correo verificado: {{email}}",
   "step1.start_date_title": "¿Cuándo le gustaría que su hijo/a comenzase?",
   "step1.select_program": "Selecciona un programa…",
+  "step1.program_missing": "Elige el programa para continuar.",
+  "step1.date_missing": "Escribe la fecha de inicio para continuar.",
   "step1.no_programs": "No hay programas de admisión disponibles en este momento.",
   "step1.programs_failed": "No hemos podido cargar los programas de admisión. Tu solicitud sigue guardada: vuelve a intentarlo.",
   "step1.programs_retry": "Volver a intentarlo",

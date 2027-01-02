@@ -17,7 +17,7 @@ import AvisoDeVentana from '../components/AvisoDeVentana';
 import AvisoGuardadosQueNoLlegaron from '../components/AvisoGuardadosQueNoLlegaron';
 import { Toast, useToast } from '../components/Toast';
 import { vigilarLoQueNoCabe } from '../lib/loQueNoCabe';
-import { pedirConfirmacion } from '../components/ConfirmDialog';
+import { pedirConfirmacion, cancelarLaPregunta } from '../components/ConfirmDialog';
 import { hayMasDeUnTutor } from '../lib/tutoresDeLaSolicitud';
 
 // STEP-FRAMEWORK (Diego 2026-06-11) — el wizard consume el CATÁLOGO DECLARATIVO de
@@ -34,6 +34,7 @@ import SigningChildrenSelector from '../components/SigningChildrenSelector';
 // ★ CLI 403 — el estado de las pantallas 8/9/10 POR HIJO (lector único del tramo final).
 import { hijosPendientesEnPantalla, hayEstadoPorHijo, primerPendienteEnPantalla, hijoResueltoEnPantalla } from '../lib/pantallaDeFirma';
 import { lecturasFallidas, sinLecturasFallidas } from '../lib/lecturaConfirmada';
+import { atenderElAtras, laVueltaDelPaso } from '../lib/atrasDelNavegador';
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 
@@ -748,6 +749,24 @@ const handleNext = async (stepKey, data, extra = null) => {
     setCurrentStep(prevStep);
     window.scrollTo(0, 0);
   };
+
+  // El «atrás» del móvil o del navegador vuelve UN paso (lib/atrasDelNavegador.js). Con una pregunta
+  // abierta la cancela, como `Esc`. Sin ningún paso en pantalla (la verja, una carga) no se toca.
+  const hayPasoEnPantalla = !falloPostCodigo
+    && !(recoveredViaMagicLink && resumeToken && (rehydrating || !isStepUpFresh()));
+  const alGestoDeAtras = () => {
+    if (cancelarLaPregunta()) return;
+    if (stepUpPending) { setStepUpPending(null); return; }
+    (laVueltaDelPaso() || handleBack)();
+  };
+  const pasoAhoraRef = useRef(null);
+  pasoAhoraRef.current = hayPasoEnPantalla ? { paso: currentStep, volver: alGestoDeAtras } : null;
+  const atrasRef = useRef(null);
+  useEffect(() => {
+    atrasRef.current = atenderElAtras(window, () => pasoAhoraRef.current);
+    return atrasRef.current.soltar;
+  }, []);
+  useEffect(() => { atrasRef.current.igualar(); }, [currentStep, hayPasoEnPantalla]);
 
   // DL-E38 merge — STEP_FIRST_SIGNING = índice 0-based del primer paso de firma
   // (Step 8 = índice 7). Los Steps 8-11 (índices 7-10) NO usan saveStep (PII /apply);

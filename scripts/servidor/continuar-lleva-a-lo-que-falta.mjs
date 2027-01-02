@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'src')
 const leer = (f) => readFileSync(join(SRC, f), 'utf8')
 const fuente = leer('lib/llevarALoQueFalta.js')
-const P = { p2: 'pages/steps/Step2Persons.jsx', p3: 'pages/steps/Step3Relations.jsx', p5: 'pages/steps/Step5Questions.jsx',
+const P = { p1: 'pages/steps/Step1Email.jsx', p2: 'pages/steps/Step2Persons.jsx', p3: 'pages/steps/Step3Relations.jsx', p5: 'pages/steps/Step5Questions.jsx',
   p7: 'pages/steps/Step7Review.jsx', p9: 'pages/steps/Step9Gdpr.jsx', marco: 'components/StepShell.jsx' }
 const pantallas = Object.fromEntries(Object.entries(P).map(([k, f]) => [k, leer(f)]))
 let afirmaciones = 0
@@ -61,6 +61,7 @@ async function comprobar(texto) {
 }
 
 const REGLAS = [
+  ['p1', 'el paso 1 apaga el botón sin decir que falta el programa', /const queFalta = rangeMessage[\s\S]{0,120}step1\.program_missing[\s\S]{0,160}step1\.date_missing/],
   ['p2', 'el paso 2 ya no lleva a lo que señala', /const markInvalid = .*llevarALoQueFalta\(\);/],
   ['p2', 'el paso 2 ya no señala el teléfono que falta', /senalado=\{inv\('phone'\)\}/],
   ['p3', 'el paso 3 ya no dice por qué se niega', /setValidationError\(motivo\)/],
@@ -74,7 +75,8 @@ const REGLAS = [
 function comprobarPantallas(t) {
   const malas = REGLAS.filter(([k, , re]) => !re.test(t[k])).map(([, que]) => que)
   if (/nextDisabled|disabled=\{!locked/.test(t.p3)) malas.push('el botón del paso 3 vuelve a apagarse')
-  afirmaciones += REGLAS.length + 1
+  if ((t.p1.match(/nextHint=\{queFalta\}/g) || []).length !== 2) malas.push('uno de los dos botones del paso 1 se apaga sin decir qué falta')
+  afirmaciones += REGLAS.length + 2
   return malas
 }
 
@@ -88,6 +90,8 @@ const ROTURAS = [
   ['el cursor no entra', 'if (casilla) casilla.focus({ preventScroll: true });', ''],
 ]
 const DE_PANTALLA = [
+  ['el botón de abajo del paso 1 se calla', 'p1', '<StepNav hideBack onNext={handleContinue} nextDisabled={!canContinue} nextHint={queFalta} />', '<StepNav hideBack onNext={handleContinue} nextDisabled={!canContinue} />'],
+  ['falta el programa y no se dice', 'p1', "t('step1.program_missing')", "''"],
   ['el paso 2 no lleva', 'p2', ' llevarALoQueFalta(); };', ' };'],
   ['el paso 3 se calla', 'p3', 'setValidationError(motivo);', ''],
   ['el botón del paso 3 se apaga', 'p3', "className=\"btn-primary-kis\"\n          onClick={handleNext}\n", "className=\"btn-primary-kis\"\n          onClick={handleNext}\n          disabled={!locked && !validationOk}\n"],

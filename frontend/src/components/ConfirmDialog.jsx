@@ -71,6 +71,13 @@ export function pedirConfirmacion(opciones) {
   });
 }
 
+/** Contesta que NO a la pregunta abierta, como `Esc`. `false` si no hay ninguna. */
+export function cancelarLaPregunta() {
+  if (!responder) return false;
+  responder(false);
+  return true;
+}
+
 /**
  * El anfitrión. Se monta UNA vez, arriba del todo (`App.jsx`), y pinta la pregunta en
  * curso — ninguna pantalla necesita montar el suyo.

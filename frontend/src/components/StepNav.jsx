@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { publicarLaVuelta } from '../lib/atrasDelNavegador';
 
 /**
  * Reusable wizard step navigation block (Back / Continue).
@@ -47,6 +49,11 @@ export default function StepNav({
   position = 'bottom',
 }) {
   const { t } = useTranslation();
+  // El gesto de atrás del móvil hace ESTE mismo «Atrás» (lib/atrasDelNavegador.js).
+  const volverRef = useRef(null);
+  volverRef.current = onBack;
+  const hayVuelta = !hideBack && !!onBack;
+  useEffect(() => (hayVuelta ? publicarLaVuelta(() => volverRef.current()) : undefined), [hayVuelta]);
   // bottom keeps the historical `mt-4`; top uses `mb-3` so it sits cleanly under
   // the header without pushing the form down too far.
   const wrapClass = position === 'top'

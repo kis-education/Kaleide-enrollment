@@ -2239,6 +2239,16 @@ async function caminoFechaAMitadDeCurso(page, base) {
     limitesIso,
     `min="${limites.min}" max="${limites.max}": el navegador ignora un límite que no es ISO, así que no acota nada`)) return c
 
+  // Con el botón apagado, los DOS botones de la pantalla dicen qué falta.
+  const fraseDeLaFecha = /fecha de inicio para continuar|start date to continue/i
+  await page.fill('input[type="date"]', '')
+  await page.waitForTimeout(200)
+  const dicho = await page.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.disabled)
+    .map(b => (b.closest('div')?.parentElement?.textContent || '') + (b.title || '')))
+  c.afirmar('con «Continuar» apagado se dice que falta la fecha',
+    dicho.length >= 1 && dicho.some(t => fraseDeLaFecha.test(t)),
+    `el botón está apagado y la pantalla no dice qué falta (${dicho.length} botones apagados)`)
+
   // Una fecha DENTRO del curso, calculada del propio límite — no inventada. Un mes después
   // del inicio declarado es justo el caso de Diego: «30/09» con el curso empezando el 1/9.
   const dentro = new Date(new Date(limites.min + 'T00:00:00Z').getTime() + 29 * 86400000)
@@ -13209,6 +13219,60 @@ async function caminoLoTecleadoNoMuere(page, base) {
 
 
 /**
+ * EL «ATRÁS» DEL MÓVIL VUELVE UN PASO, NO ECHA DE LA SOLICITUD (v3156).
+ *
+ * El gesto de atrás en cualquier paso sacaba al tutor del asistente. Se mide que vuelve UN paso, que lo
+ * escrito sale y sigue ahí, que no se cruza con el «Atrás» de la pantalla, que con una pregunta abierta la
+ * cancela y que «adelante» no se salta nada.
+ */
+async function caminoElAtrasDelMovil(page, base) {
+  const c = new Camino('el-atras-del-movil-vuelve-un-paso')
+  scenario.stage = 'lista_para_enviar'
+  const gesto = async (hacia = 'back') => { await page.evaluate((h) => window.history[h](), hacia); await page.waitForTimeout(LATENCY + 700) }
+  const estoy = async (que, indice) => c.afirmar(que, await dondeEstoy(page) === indice, `paso ${await dondeEstoy(page)}, ${await page.evaluate(() => location.hash)}`)
+  try {
+    if (!await entrarPorElEnlace(c, page, base)) return c
+    const direccion = await page.evaluate(() => location.hash)
+    await gesto()
+    if (!await estoy('el gesto de atrás en el repaso vuelve al paso anterior', 5)) return c
+    await gesto()
+    if (!await estoy('y otra vez, al cuestionario', 4)) return c
+    await desbloquear(page); await page.waitForTimeout(400)
+    c.evidencia.elementos = (await page.$$('input, textarea, select')).length
+    const texto = page.locator('textarea, input[type="text"]').first()
+    await texto.fill('Escrito y vuelvo con el gesto')
+    await gesto()
+    await estoy('con algo escrito también vuelve uno', 3)
+    const dicho = JSON.stringify(llamadas('saveResponses').map(l => l.payload.responses))
+    c.afirmar('lo escrito ha salido hacia el servidor', dicho.includes('Escrito y vuelvo con el gesto'), dicho)
+    await gesto('forward')
+    await estoy('«adelante» no se salta el paso', 3)
+    if (!await continuar(c, page, 4, 'salud → cuestionario')) return c
+    c.afirmar('al volver a entrar sigue lo escrito', await texto.inputValue() === 'Escrito y vuelvo con el gesto', await texto.inputValue())
+    await page.click('button.btn-secondary-kis:not(:has(i.bi-pencil))'); await page.waitForTimeout(LATENCY + 700)
+    await estoy('el «Atrás» de la pantalla sigue volviendo uno', 3)
+    await gesto()
+    await estoy('y el gesto de después, uno más', 2)
+    await gesto()
+    if (!await estoy('se llega a personas', 1)) return c
+    await desbloquear(page); await page.waitForTimeout(400)
+    await page.click('button:has(i.bi-arrow-counterclockwise)')        // «empezar de cero»
+    const pregunta = page.locator('[data-testid="confirm-dialog"]')
+    if (!c.afirmar('ANCLA · sale una pregunta', await pregunta.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'no sale')) return c
+    await gesto()
+    c.afirmar('con una pregunta abierta, el gesto la cancela', await pregunta.count() === 0 && !llamadas('abandonSession').length, `${await pregunta.count()}`)
+    await estoy('y se queda en el paso', 1)
+    await gesto()
+    await estoy('se llega al primer paso sin haber salido', 0)
+    c.afirmar('la dirección no ha cambiado ni lleva nada dentro', await page.evaluate(() => location.hash) === direccion, direccion)
+    c.evidencia.llamadas = calls.length
+    await esperarSilencioDeRed(15000, 800)
+    return c
+  } finally { scenario.stage = 'hasta_preguntas' }
+}
+
+
+/**
  * VOLVER ATRÁS, O IRSE DE LA PÁGINA, NO PIERDE LO ESCRITO EN NINGÚN PASO (v2872).
  *
  * «Atrás» no mandaba nada, y al irse de la página solo salía el paso de personas —y sin la nacionalidad,
@@ -14522,6 +14586,7 @@ const CAMINOS = [
   { nombre: 'lo-tecleado-no-muere-con-la-pagina', fn: caminoLoTecleadoNoMuere,
     minLlamadas: 1, minElementos: 1 },
   { nombre: 'volver-atras-no-pierde-lo-escrito', fn: caminoVolverAtrasNoPierde, minLlamadas: 8, minElementos: 1 },
+  { nombre: 'el-atras-del-movil-vuelve-un-paso', fn: caminoElAtrasDelMovil, minLlamadas: 1, minElementos: 1 },
   // ①31 — la familia que se incorpora a mitad de curso no puede quedarse encerrada en el paso 1.
   { nombre: 'fecha-a-mitad-de-curso', fn: caminoFechaAMitadDeCurso, minLlamadas: 1, minElementos: 11 },
   { nombre: 'subir-documento',     fn: caminoSubirDocumento,     minLlamadas: 1, minElementos: 1 },

@@ -207,6 +207,11 @@ export default function Step1Email({ onNext, savePending, locked, onUnlock }) {
   const canContinue = selectedProgramId
     && (startType === 'september' ? true : (!!desiredStartDate && !dateOutOfRange));
 
+  // Con el botón apagado, qué falta. Mientras no haya lista que elegir ya lo dice su casilla.
+  const queFalta = rangeMessage
+    || (programs?.length && !selectedProgram ? t('step1.program_missing') : '')
+    || (startType === 'midterm' && !typedDate ? t('step1.date_missing') : '');
+
   return (
     <>
       <div className="mb-2">
@@ -215,7 +220,7 @@ export default function Step1Email({ onNext, savePending, locked, onUnlock }) {
 
       {/* WIZARD-UX: navegación arriba (Step1 = primer paso → solo "Continuar"). */}
       <StepNav position="top" hideBack onNext={handleContinue} nextDisabled={!canContinue}
-        nextHint={rangeMessage} savePending={savePending} />
+        nextHint={queFalta} savePending={savePending} />
 
       {locked && <LockedBanner onUnlock={onUnlock} highlight={highlightEdit} />}
 
@@ -300,17 +305,8 @@ export default function Step1Email({ onNext, savePending, locked, onUnlock }) {
       </fieldset>
       </div>
 
-      <div className="d-flex justify-content-end mt-3">
-        {/* WPERF-1 (criterios 1+2): el botón no se bloquea ni muestra "Guardando…" por un
-            save en vuelo — el SaveIndicator global lo comunica. Solo gatea por validación. */}
-        <button
-          className="btn-primary-kis"
-          onClick={handleContinue}
-          disabled={!canContinue}
-        >
-          {t('nav.continue')} <i className="bi bi-arrow-right ms-1" />
-        </button>
-      </div>
+      {/* La misma pieza que arriba: apagado, dice qué falta. */}
+      <StepNav hideBack onNext={handleContinue} nextDisabled={!canContinue} nextHint={queFalta} />
     </>
   );
 }
