@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { COUNTRIES } from '../constants/countries';
+import AvisoDelCodigoPostal from './AvisoDelCodigoPostal';
 
 export const emptyAddress = () => ({
   address_line_1: '',
@@ -83,6 +84,7 @@ export default function AddressForm({ address, onChange, disabled = false, count
           onChange={e => u('zip', e.target.value)}
         />
       </div>
+      {!disabled && <AvisoDelCodigoPostal codigo={address.zip} pais={address.country_id} />}
     </div>
   );
 }

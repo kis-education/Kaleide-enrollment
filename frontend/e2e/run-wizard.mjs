@@ -13181,6 +13181,18 @@ async function caminoVolverAtrasNoPierde(page, base) {
     c.afirmar('personas · un DNI cuya letra no cuadra lo dice', await aviso.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'no sale el aviso')
     await numeroDoc.fill('E2E-0001')
     c.afirmar('personas · y el aviso se va al corregirlo', await aviso.count() === 0, 'el aviso sigue')
+    // La dirección: se prueba y se deja como estaba, para no cambiar lo que se afirma que sale después.
+    const cp = page.locator('.col-md-2 > input.form-control').first()
+    if (!await cp.count()) await page.locator('button:has(.bi-plus)').filter({ hasText: /direcci|address/i }).first().click().catch(() => {})
+    const paisDeLaDireccion = cp.locator('xpath=../preceding-sibling::div[1]//select')
+    const cpAntes = await cp.inputValue(); const paisAntes = await paisDeLaDireccion.inputValue()
+    const avisoCp = page.locator('[data-testid="codigo-postal-no-cuadra"]')
+    await paisDeLaDireccion.selectOption('ES')
+    await cp.fill('3500')
+    c.afirmar('personas · un código postal al que le falta una cifra lo dice', await avisoCp.first().waitFor({ timeout: 5000 }).then(() => true, () => false), 'no sale el aviso')
+    await cp.fill('35001')
+    c.afirmar('personas · y el aviso se va al completarlo', await avisoCp.count() === 0, 'el aviso sigue')
+    await cp.fill(cpAntes); await paisDeLaDireccion.selectOption(paisAntes)
     await page.locator('input[type="tel"]').first().fill('612345678')   // sin salir del campo
     const nacio = page.locator(`[data-testid="nacimiento-${quien}"]`)
     const fechaBuena = await nacio.inputValue()

@@ -252,6 +252,7 @@
   "field.id_type": "ID type",
   "field.id_number": "ID number",
   "field.email_did_you_mean": "Check the address. Did you mean…",
+  "field.zip_check": "Check the postcode: Spanish ones have five digits and start with their province number, from 01 to 52.",
   "field.id_number_check": "Check the number: if it is a Spanish DNI or NIE, its letter does not match or a digit is missing or extra.",
   "field.profession": "Profession",
   "field.employer": "Employer",

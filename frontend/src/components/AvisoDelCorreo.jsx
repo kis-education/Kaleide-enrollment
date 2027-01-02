@@ -4,19 +4,13 @@
  * Qué se propone lo dice `correoMalEscrito`, en el propio navegador.
  * Red: `scripts/servidor/un-correo-mal-escrito-se-dice.mjs`.
  */
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { correoMalEscrito } from '../lib/correoMalEscrito'
-const ESPERA_MS = 700
+import { useYaQuieto } from '../lib/useYaQuieto'
 
 export default function AvisoDelCorreo({ correo, onCorregir }) {
   const { t } = useTranslation()
-  const [quieto, setQuieto] = useState(correo)
-  useEffect(() => {
-    const reloj = setTimeout(() => setQuieto(correo), ESPERA_MS)
-    return () => clearTimeout(reloj)
-  }, [correo])
-  const propuesto = quieto === correo ? correoMalEscrito(correo) : ''
+  const propuesto = useYaQuieto(correo) ? correoMalEscrito(correo) : ''
   if (!propuesto) return null
   return (
     <div className="form-text text-danger" role="status" data-testid="correo-mal-escrito">

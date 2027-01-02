@@ -252,6 +252,7 @@
   "field.id_type": "Tipo de documento",
   "field.id_number": "Número de documento",
   "field.email_did_you_mean": "Revisa el correo. ¿Querías decir…",
+  "field.zip_check": "Revisa el código postal: los de España son cinco cifras y empiezan por el número de su provincia, del 01 al 52.",
   "field.id_number_check": "Revisa el número: si es un DNI o un NIE español, no cuadra con su letra o le falta o le sobra alguna cifra.",
   "field.profession": "Profesión",
   "field.employer": "Empresa / Empleador",
