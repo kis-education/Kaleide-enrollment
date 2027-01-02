@@ -13449,6 +13449,12 @@ async function caminoElAtrasDelMovil(page, base) {
     await gesto()
     c.afirmar('con una pregunta abierta, el gesto la cancela', await pregunta.count() === 0 && !llamadas('abandonSession').length, `${await pregunta.count()}`)
     await estoy('y se queda en el paso', 1)
+    await page.locator('footer button').click()
+    const politica = page.locator('[data-testid="ventana-de-privacidad"]')
+    if (!c.afirmar('ANCLA · se abre la política de privacidad', await politica.waitFor({ timeout: 5000 }).then(() => true, () => false), 'no sale')) return c
+    await gesto()
+    c.afirmar('con la política abierta, el gesto la cierra', await politica.count() === 0, 'sigue abierta')
+    await estoy('y tampoco mueve el paso', 1)
     await gesto()
     await estoy('se llega al primer paso sin haber salido', 0)
     c.afirmar('la dirección no ha cambiado ni lleva nada dentro', await page.evaluate(() => location.hash) === direccion, direccion)
@@ -13456,6 +13462,59 @@ async function caminoElAtrasDelMovil(page, base) {
     await esperarSilencioDeRed(15000, 800)
     return c
   } finally { scenario.stage = 'hasta_preguntas' }
+}
+
+
+/**
+ * LA POLÍTICA DE PRIVACIDAD SE PUEDE LEER (v3180).
+ *
+ * Solo enseñaba un texto provisional. Se mide que salga la del colegio, que lo que lleve dentro no corra,
+ * que «no la ha publicado» y «no se pudo cargar» sean dos cosas (la segunda se vuelve a pedir, y «no se
+ * pudo leer» es la segunda) y que la ventana se cierre con Esc y devuelva el foco. Sin enlace: la portada es
+ * donde la lee quien aún no ha empezado.
+ */
+async function caminoLaPoliticaSePuedeLeer(page, base) {
+  const c = new Camino('la-politica-de-privacidad-se-puede-leer')
+  const ventana = page.locator('[data-testid="ventana-de-privacidad"]')
+  const boton = page.locator('footer button')
+  const sale = (que) => page.locator(`[data-testid="politica-${que}"]`).waitFor({ timeout: 8000 }).then(() => true, () => false)
+  const cerrar = () => page.keyboard.press('Escape')
+  c.esperarErrorConsola(/textoDePrivacidad/, 'la política está caída a propósito en este recorrido')
+  c.esperarErrorConsola(/Blocked script execution in 'about:srcdoc'/, 'el documento simulado lleva un script a propósito: el marco tiene que pararlo')
+  try {
+    scenario.politicaMode = 'caida'
+    await page.goto(`${base}/#/`)
+    if (!c.afirmar('ANCLA · la portada tiene su enlace', await boton.waitFor({ timeout: 15000 }).then(() => true, () => false), 'no hay botón en el pie')) return c
+    await boton.click()
+    if (!c.afirmar('si no se puede cargar, se dice', await sale('fallo'), await page.evaluate(() => document.body.innerText.slice(0, 300)))) return c
+    scenario.politicaMode = 'ilegible'
+    await ventana.getByRole('button', { name: /Volver a intentarlo|Try again/i }).click()
+    await page.waitForTimeout(LATENCY + 600)
+    c.afirmar('«no se pudo leer» no es «no la hay»', await sale('fallo'), 'dice otra cosa')
+    scenario.politicaMode = 'sin_publicar'
+    await ventana.getByRole('button', { name: /Volver a intentarlo|Try again/i }).click()
+    c.afirmar('si el colegio no la ha publicado, se dice', await sale('sin_publicar'), 'no lo dice')
+    await cerrar()
+    c.afirmar('Esc la cierra', await ventana.count() === 0, 'sigue abierta')
+    c.afirmar('y el foco vuelve a donde estaba', await boton.evaluate(b => b === document.activeElement), 'el foco se ha perdido')
+    scenario.politicaMode = null
+    await boton.click()
+    if (!c.afirmar('publicada, sale al volver a abrir', await sale('texto'), 'no sale')) return c
+    const marco = page.frameLocator('[data-testid="politica-texto"]')
+    c.afirmar('y se lee', await marco.getByText('Texto de la política simulada.').waitFor({ timeout: 5000 }).then(() => true, () => false), 'el marco está vacío')
+    c.afirmar('lo que lleve dentro no corre en esta página', await page.evaluate(() => window.__politicaCorre === undefined), 'ha corrido')
+    c.evidencia.elementos = await marco.locator('h1, p').count()
+    await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+    c.afirmar('el tabulador no se va por detrás de la ventana',
+      await ventana.evaluate(v => v.contains(document.activeElement)), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)))
+    await ventana.getByRole('button', { name: /^(Cerrar|Close)$/ }).last().click()
+    c.afirmar('«Cerrar» la cierra', await ventana.count() === 0, 'sigue abierta')
+    await page.goto(`${base}/#/privacy`)
+    c.afirmar('en su propia dirección también se lee', await sale('texto'), 'no sale')
+    c.evidencia.llamadas = llamadas('textoDePrivacidad').length
+    await esperarSilencioDeRed(15000, 800)
+    return c
+  } finally { scenario.politicaMode = null }
 }
 
 
@@ -14779,6 +14838,7 @@ const CAMINOS = [
     minLlamadas: 1, minElementos: 1 },
   { nombre: 'volver-atras-no-pierde-lo-escrito', fn: caminoVolverAtrasNoPierde, minLlamadas: 8, minElementos: 1 },
   { nombre: 'el-atras-del-movil-vuelve-un-paso', fn: caminoElAtrasDelMovil, minLlamadas: 1, minElementos: 1 },
+  { nombre: 'la-politica-de-privacidad-se-puede-leer', fn: caminoLaPoliticaSePuedeLeer, minLlamadas: 4, minElementos: 2 },
   // ①31 — la familia que se incorpora a mitad de curso no puede quedarse encerrada en el paso 1.
   { nombre: 'fecha-a-mitad-de-curso', fn: caminoFechaAMitadDeCurso, minLlamadas: 1, minElementos: 11 },
   { nombre: 'subir-documento',     fn: caminoSubirDocumento,     minLlamadas: 1, minElementos: 1 },

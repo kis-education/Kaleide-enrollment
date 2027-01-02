@@ -18,6 +18,7 @@ import AvisoGuardadosQueNoLlegaron from '../components/AvisoGuardadosQueNoLlegar
 import { Toast, useToast } from '../components/Toast';
 import { vigilarLoQueNoCabe } from '../lib/loQueNoCabe';
 import { pedirConfirmacion, cancelarLaPregunta } from '../components/ConfirmDialog';
+import { cerrarLaPolitica } from '../components/PrivacyPolicyModal';
 import { hayMasDeUnTutor } from '../lib/tutoresDeLaSolicitud';
 
 // STEP-FRAMEWORK (Diego 2026-06-11) — el wizard consume el CATÁLOGO DECLARATIVO de
@@ -755,7 +756,7 @@ const handleNext = async (stepKey, data, extra = null) => {
   const hayPasoEnPantalla = !falloPostCodigo
     && !(recoveredViaMagicLink && resumeToken && (rehydrating || !isStepUpFresh()));
   const alGestoDeAtras = () => {
-    if (cancelarLaPregunta()) return;
+    if (cancelarLaPregunta() || cerrarLaPolitica()) return;
     if (stepUpPending) { setStepUpPending(null); return; }
     (laVueltaDelPaso() || handleBack)();
   };

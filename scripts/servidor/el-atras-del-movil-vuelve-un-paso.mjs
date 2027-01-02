@@ -105,7 +105,7 @@ async function medir(f) {
   const linea = (que, r, re) => ok(que, re.test(f[r]), r)
   linea('cada paso publica SU «Atrás»', NAV, /hayVuelta \? publicarLaVuelta\(\(\) => volverRef\.current\(\)\)/)
   linea('el gesto pide ese «Atrás»', PAGINA, /\(laVueltaDelPaso\(\) \|\| handleBack\)\(\);/)
-  linea('una pregunta abierta se cancela', PAGINA, /if \(cancelarLaPregunta\(\)\) return;/)
+  linea('una pregunta abierta se cancela', PAGINA, /if \(cancelarLaPregunta\(\) \|\| cerrarLaPolitica\(\)\) return;/)
   linea('y se cancela diciendo que NO', PREGUNTA, /export function cancelarLaPregunta\(\) \{\s+if \(!responder\) return false;\s+responder\(false\);/)
   linea('las entradas se igualan al cambiar de paso', PAGINA, /atrasRef\.current\.igualar\(\); \}, \[currentStep, hayPasoEnPantalla\]\)/)
   ok('la dirección no cambia', !/(?:push|replace)State\([^)]*''\s*,/.test(f[LIB]), null)
@@ -128,7 +128,8 @@ const ROTURAS = [
   ['no reponer la entrada', LIB, 'ventana.setTimeout(igualar, 0);', '', 'la entrada se repone'],
   ['llevarse la vuelta ajena', LIB, 'if (vuelta === fn) vuelta = null;', 'vuelta = null;', 'no se lleva la vuelta'],
   ['saltarse el «Atrás» del paso', PAGINA, '(laVueltaDelPaso() || handleBack)()', 'handleBack()', 'pide ese «Atrás»'],
-  ['no cancelar la pregunta', PAGINA, 'if (cancelarLaPregunta()) return;', '', 'pregunta abierta se cancela'],
+  ['no cerrar la política abierta', PAGINA, ' || cerrarLaPolitica()', '', 'pregunta abierta se cancela'],
+  ['no cancelar la pregunta', PAGINA, 'if (cancelarLaPregunta() || cerrarLaPolitica()) return;', '', 'pregunta abierta se cancela'],
   ['no publicar', NAV, 'publicarLaVuelta(() => volverRef.current())', 'undefined', 'publica SU'],
 ]
 for (const [que, r, de, a, debe] of ROTURAS) {

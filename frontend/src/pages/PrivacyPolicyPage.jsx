@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import LangToggle from '../components/LangToggle';
+import PoliticaDePrivacidad from '../components/PoliticaDePrivacidad';
 
 const LOGO = 'https://raw.githubusercontent.com/kaleideschool/public/main/favicon.png';
 
@@ -25,9 +26,7 @@ export default function PrivacyPolicyPage() {
         </h1>
 
         <div className="kis-card mb-4">
-          <p style={{ color: 'var(--muted)', fontStyle: 'italic' }}>
-            {t('legal.privacy_placeholder')}
-          </p>
+          <PoliticaDePrivacidad alto="70vh" />
         </div>
       </div>
     </div>

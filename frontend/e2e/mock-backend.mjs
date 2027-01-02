@@ -1417,6 +1417,13 @@ export function createDispatcher(scenario, record) {
     fetchLookups:   () => (scenario.catalogosMode === 'caido'
       ? { ok: false, error: { code: 'E2E_LOOKUPS_DOWN', message: 'catálogo caído (simulado)' } }
       : { ok: true, ...lookupsSegunEscenario_(scenario) }),
+    // La política de privacidad: 'caida' · 'ilegible' · 'sin_publicar' · por defecto, su texto con lo que no debe correr.
+    textoDePrivacidad: () => (scenario.politicaMode === 'caida'
+      ? { ok: false, error: { code: 'E2E_POLITICA_DOWN', message: 'caída (simulada)' } }
+      : scenario.politicaMode === 'ilegible' ? { ok: true, leible: false, publicada: false }
+        : scenario.politicaMode === 'sin_publicar' ? { ok: true, leible: true, publicada: false }
+          : { ok: true, leible: true, publicada: true, version: '1.0', language: 'es',
+              html: '<h1>Política E2E</h1><p>Texto de la política simulada.</p><script>parent.__politicaCorre = true</script>' }),
     fetchQuestions: () => (scenario.preguntasMode === 'caido'
       ? { ok: false, error: { code: 'E2E_QUESTIONS_DOWN', message: 'catálogo caído (simulado)' } }
       : { ok: true, ...catalogoConEscenario_(scenario) }),

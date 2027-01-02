@@ -3290,6 +3290,7 @@ function doPost(e) {
       case 'getDocument':          result = getDocument_(payload);          break;
       case 'verifyRecaptcha':      result = verifyRecaptcha_(payload);      break;
       case 'fetchLookups':         result = fetchLookups_(payload);         break;
+      case 'textoDePrivacidad':    result = textoDePrivacidad_(payload);    break;
       case 'reportUnsolicited':    result = reportUnsolicited_(payload);    break;
       case 'abandonSession':       result = abandonSession_(payload);       break;
       // P215 opción (b) ELIMINADA (CLI AD-SPLIT): el selector in-app de firmante
@@ -8260,6 +8261,18 @@ function wizardResolverPreguntasDeHidratacion_(data, lang) {
 }
 
 /**
+ * La política de privacidad que el colegio tiene en vigor y es PÚBLICA. La pide quien todavía no tiene enlace
+ * (la portada), así que es pública y va con el cupo de los catálogos; no lleva ni un dato de nadie. Cuál es y
+ * si se puede enseñar lo decide el KMS (`enr_wizardTextoDePrivacidad`).
+ * @returns {{leible:boolean, publicada:boolean, html?:string, version?:string, language?:string, published_at?:string}}
+ */
+function textoDePrivacidad_(p) {
+  var idioma = (p && p.language) ? String(p.language).trim().slice(0, 10) : '';
+  _checkPublicCatalogRateLimit_('privacidad', idioma);
+  return kmsProxy_('enr.textoDePrivacidad', { language: idioma || null });
+}
+
+/**
  * Fetches lookup options for health fields (allergies, dietary, medical).
  * @returns {{ allergies: Array, dietary: Array, medical: Array }}
  */
@@ -10195,6 +10208,7 @@ var ACCIONES_POR_LA_PUERTA_ = {
   'enr.tutorQueRecupera':         true,
   'enr.hydrateApplication':       true,
   'enr.fetchApplicationLookups':  true,
+  'enr.textoDePrivacidad':        true,
   'qb-public.resolveSetForConsumer': true,
   'enr.estadoDeLaAdmision':       true,
   'enr.copiasDeLasSolicitudesVivas': true,

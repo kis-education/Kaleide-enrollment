@@ -244,6 +244,20 @@ export function fetchLookups(lang, { deNuevo = false } = {}) {
   return _lookupsFlight[key];
 }
 
+const _politicaCache = {};
+/**
+ * La política de privacidad que el colegio tiene en vigor: `{ publicada, html, version }`. Se recuerda mientras
+ * la página siga abierta solo si llegó; «no se pudo leer» (`leible: false`) es un fallo, no «no la hay».
+ */
+export async function pedirLaPoliticaDePrivacidad(lang) {
+  const key = _clave(lang);
+  if (_politicaCache[key]) return _politicaCache[key];
+  const r = await gasCall('textoDePrivacidad', { language: key });
+  if (r.leible !== true) throw new Error('la política de privacidad no se pudo leer');
+  if (r.publicada) _politicaCache[key] = r;
+  return r;
+}
+
 // ─── Signing-session READ single-flight (data-layer pieza 5: corta la tormenta) ──
 // `initiateSigningSession` con create_only:true es una LECTURA del estado de la
 // sesión de firma (miembros, sub-pasos completados). SignReview (mount) + SignSign
@@ -911,7 +925,7 @@ const LECTURAS_REINTENTABLES_AL_VOLVER = new Set([
   'hydrateSession', 'getAdmissionState', 'simularCuotas', 'getLiveStateVersion',
   // ①86: lecturas puras cuyo fallo la familia SÍ ve en pantalla (el paso 1 se queda sin
   // programas, el paso 5 sin cuestionario). Repetir una lectura no tiene efecto.
-  'fetchLookups', 'fetchQuestions',
+  'fetchLookups', 'fetchQuestions', 'textoDePrivacidad',
 ]);
 
 /**

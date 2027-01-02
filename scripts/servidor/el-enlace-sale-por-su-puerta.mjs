@@ -57,7 +57,7 @@ const LAS_DEL_6_AL_11 = ['enr.simularCuotas', 'enr.huellaDeSimulacion', 'enr.get
 /** La portada · entrar y ver la solicitud · guardar los pasos 1 a 5 · los pasos 6 a 11. */
 const LAS_DE_LA_PUERTA = ['enr.createApplicationSession', 'enr.expedientesDelCorreo', 'enr.recuperacionDelCorreo',
   'enr.renewApplicationSession', 'enr.reponerEnlaceAnterior', 'sys-public.sendNotification',
-  'enr.expedienteDelToken', 'enr.tutorQueRecupera', 'enr.hydrateApplication', 'enr.fetchApplicationLookups',
+  'enr.expedienteDelToken', 'enr.tutorQueRecupera', 'enr.hydrateApplication', 'enr.fetchApplicationLookups', 'enr.textoDePrivacidad',
   'qb-public.resolveSetForConsumer', 'enr.estadoDeLaAdmision', 'enr.copiasDeLasSolicitudesVivas', 'sys-public.sendAuthCode',
   'enr.estadoDeLasPartes', 'enr.respondentesAutorizados', 'enr.estadoDelTrabajo', 'enr.wizardSaveStep', 'enr.savePersons',
   'enr.saveRelations', 'enr.saveHealth', 'enr.saveNeae', 'enr.saveResponses', ...LAS_DEL_6_AL_11].sort()
@@ -85,6 +85,7 @@ const RESPUESTAS = {
   'enr.tutorQueRecupera': () => ({ correo: CORREO, tutor: PERSONA, email_id: N }),
   'enr.hydrateApplication': () => SOLICITUD(),
   'enr.fetchApplicationLookups': () => ({ programs: [{ program_id: PROGRAMA, designation: 'Uno' }], listas_no_leidas: ['idiomas'] }),
+  'enr.textoDePrivacidad': () => ({ leible: true, publicada: true, html: '<p>Inventada</p>', version: '1.0', language: 'es' }),
   'qb-public.resolveSetForConsumer': () => ({ sets: [{ set_id: 's1', set_code: 'S', questions: [{ question_id: 'q1', response_type_code: 'TEXT', translations: [{ locale: 'es', text: 'Una' }] }] }] }),
   'enr.estadoDeLaAdmision': () => ({ expedientes: enviada ? [{ enrollment_id: HIJO, applicant_person_id: HIJO, current_state_id: SES }] : [], personas: [], situaciones: enviada ? [{ state_id: SES, state_code: 'RQ', designation: 'Recibida', display_order: 2 }] : [], guardados_sin_aterrizar: [], guardados_no_consultables: false }),
   'enr.estadoDeLasPartes': () => ({ partes: [], mi_parte_enviada: false }),
@@ -186,7 +187,7 @@ function recorrido (fuente, o) {
   pide('pedir el código', 'sendVerificationCode', { ...yo, stepup: true })
   const c = hasta.salidas.filter((s) => accionDe(s) === 'sys-public.sendAuthCode').map((s) => JSON.stringify(JSON.parse(s.op.payload).payload).match(/"(\d{6})"/)).filter(Boolean).pop()
   pide('teclear el código', 'verifyEmail', { ...yo, stepup: true, code: c ? c[1] : 'ninguno' })
-  for (const a of ['hydrateSession', 'fetchLookups', 'getAdmissionState', 'getLiveStateVersion', 'refrescarVentana', 'warmSession', 'estadoDeLasPartes']) pide(a, a, { ...yo, language: 'es' })
+  for (const a of ['hydrateSession', 'fetchLookups', 'textoDePrivacidad', 'getAdmissionState', 'getLiveStateVersion', 'refrescarVentana', 'warmSession', 'estadoDeLasPartes']) pide(a, a, { ...yo, language: 'es' })
   pide('fetchQuestions', 'fetchQuestions', { context_code: 'ENROLLMENT', lang: 'es', program_id: PROGRAMA })
   pide('paso 1', 'saveStep', { ...yo, step: 'application', payload: { program_id: PROGRAMA, desired_start_date: '2027-09-01' } })
   pide('paso 2', 'saveStep', { ...yo, step: 'persons', payload: { persons: [{ person_id: PERSONA, first_name: 'Inventada' }] } })
