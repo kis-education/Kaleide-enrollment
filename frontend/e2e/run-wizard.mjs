@@ -13366,6 +13366,11 @@ async function caminoVolverAtrasNoPierde(page, base) {
     if (!await cp.count()) await page.locator('button:has(.bi-plus)').filter({ hasText: /direcci|address/i }).first().click().catch(() => {})
     const paisDeLaDireccion = cp.locator('xpath=../preceding-sibling::div[1]//select')
     const cpAntes = await cp.inputValue(); const paisAntes = await paisDeLaDireccion.inputValue()
+    const conCorrector = await page.evaluate(() => {
+      const todas = [...document.querySelectorAll('main input, #root input')].filter(i => i.type === 'text' && i.name !== '_hp')
+      return { cuantas: todas.length, con: todas.filter(i => i.getAttribute('autocorrect') !== 'off').length }
+    })
+    c.afirmar('personas · el corrector del teléfono está apagado en nombres, documento y dirección (v3158)', conCorrector.cuantas >= 8 && conCorrector.con === 0, JSON.stringify(conCorrector))
     const avisoCp = page.locator('[data-testid="codigo-postal-no-cuadra"]')
     await paisDeLaDireccion.selectOption('ES')
     await cp.fill('3500')
